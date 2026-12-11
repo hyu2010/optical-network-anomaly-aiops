@@ -1,0 +1,28 @@
+# Branching: each step decides what to read next.  Its steps are therefore
+# entities of the graph (dx:MethodStep with dx:onOutcome edges), generated
+# from this file at KB build time.  This file is the single source of truth.
+id: M-DBBK-CLI
+observable: db-backup-health
+start: s1
+steps:
+  s1:
+    run: "display database backup-status"
+    parse: db_backup
+    branches:
+      - { when: [[s1.auto_backup, eq, disabled]], answer: disabled }
+      - { when: [[s1.age_h, le, 24]], answer: healthy }
+      - { next: s2 }
+  s2:
+    run: "display flash health"
+    parse: flash
+    branches:
+      - { when: [[s2.bad_blocks, gt, 0]], answer: storage-fault }
+      - { when: [[s2.write_errors, gt, 0]], answer: storage-fault }
+      - { next: s3 }
+  s3:
+    run: ["display process dbbackupd", "display logbuffer from {s1.last_success_iso} | include DBMS/3"]
+    parse: [process, syslog]
+    branches:
+      - { when: [[s3.DB_BACKUP_FAIL, gt, 0]], answer: failing-logged }
+      - { when: [[s3.state, eq, blocked]], answer: stalled-silent }
+      - { answer: failing-logged }

@@ -318,3 +318,13 @@ The job already has its first finding from reading the code:
 **CI checks:**
 
 - Load the full KB and a generated lab-mesh graph, validate the shapes, and run the conformance job on a 1-sample-per-target dataset.
+
+## 10. Extension (kb-2026.12.0)
+
+Doc 09 extends this schema for non-physical faults. In brief:
+
+- **Three layers, tied explicitly.** `rdfs:subClassOf` where a class specialises an RFC 9940 term; the new `dx:kindOf` where its individuals are documented kinds of one (`dx:FaultMode dx:kindOf onm:Fault`).
+- **Occurrences are not in the graph** (Option C). The graph holds only their kinds (`optx:OccurrenceKind`) and the vocabularies that type them. `optx:AlarmInstance` of §3.2 remains a class for the interpretation written at closure; no alarm instance is materialised during a diagnosis.
+- **Reified relations.** `dx:possibleCause` (§4.1) is now the derived shortcut of `dx:ProbableCause`; cause links and expectations are reified with their qualifiers.
+- **New named graph** `g:intent/<topology>/<date>`: intended configuration, one `optx:IntentStatement` per validity interval.
+- **New in `g:net`:** equipment type, management endpoint, control board and claimed release of each NE; the controller.

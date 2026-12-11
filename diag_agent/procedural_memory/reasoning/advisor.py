@@ -13,6 +13,7 @@ import math
 from collections import defaultdict
 from typing import Any
 
+from . import acq as A
 from .ledger import NOTA
 from .terms import predicted_field_answer
 from .windows import predicted_ppe_key
@@ -146,6 +147,19 @@ class Advisor:
                     answers[h] = "seen:" + ",".join(keys) if keys else "nothing"
                 out.append(self._score("CHK_ALARM_AUDIT", ne, answers, post, ctx))
 
+        # acquisition checks: what each live hypothesis expects a device read to answer (doc 09 §7.3)
+        can = ctx.get("acq_available")
+        if can is not None:
+            wanted: set[tuple[str, str]] = set()
+            for h in live:
+                for e in A.expectations(sem, hyps[h]):
+                    wanted.add((e["check"], e["target"]))
+            for cid, tgt in sorted(wanted):
+                chk = sem.checks()[cid]
+                if f"{cid}({tgt})" in done or chk["term_kind"] == "scope" or not can(cid, tgt):
+                    continue
+                out.append(self._score(cid, tgt, A.answers_for(sem, hyps, cid, tgt), post, ctx))
+
         # field checks
         targets: dict[str, set[str]] = defaultdict(set)
         for h in live:
@@ -159,7 +173,7 @@ class Advisor:
                     targets["CHK_OTDR"].add(s)
             elif k == "board":
                 targets["CHK_BOARD_RESEAT"].add(loc)
-            elif k == "port":
+            elif k == "port" and not sem.mode(m)["refinement_only"]:
                 targets["CHK_LOOPBACK"].add(loc)
             elif k == "ne" and m == "FAN_FAILURE":
                 targets["CHK_FAN_INSPECT"].add(loc)
@@ -212,6 +226,14 @@ class Advisor:
                     continue
                 if effort_h(self.sem, self.cfg, "CHK_PPE_PROFILE", s["resource"], ctx["budget"]) <= limit:
                     return {"check_id": "CHK_PPE_PROFILE", "target": s["resource"], "pid": s["pid"]}
+        can = ctx.get("acq_available")
+        if can is not None:
+            for e in A.expectations(self.sem, ctx["hyps"][leader]):
+                cid, tgt = e["check"], e["target"]
+                if e["strength"] != "Required" or f"{cid}({tgt})" in done or self.sem.checks()[cid]["term_kind"] == "scope":
+                    continue
+                if can(cid, tgt) and effort_h(self.sem, self.cfg, cid, tgt, ctx["budget"]) <= limit:
+                    return {"check_id": cid, "target": tgt, "answer": e["answer"]}
         return None
 
     # ------------------------------------------------------------------ plan with forward branches
@@ -224,12 +246,13 @@ class Advisor:
             if chosen is None:
                 answers = {h: None for h in ctx["hyps"]}
                 ev = ctx["evidence"][ctx["leader"]]
-                answers[ctx["leader"]] = predicted_ppe_key(ev["preds"][confirm["pid"]])
+                answers[ctx["leader"]] = confirm["answer"] if "answer" in confirm else \
+                    predicted_ppe_key(ev["preds"][confirm["pid"]])
                 chosen = self._score(confirm["check_id"], confirm["target"], answers, post, ctx)
                 chosen["admissible"], chosen["why"] = True, ""
             chosen = dict(chosen, reason="confirm")
         else:
-            adm = [c for c in cands if c["admissible"]]
+            adm = [c for c in cands if c["admissible"] and c["bits"] >= ctx.get("min_bits", MIN_BITS)]
             chosen = adm[0] if adm else None
         if chosen is None:
             return None

@@ -13,6 +13,7 @@
 | [7. Testing, scoring and fixtures](07-testing-and-scoring.md) | `pytest`, `score`, `kb conformance`, fixtures, episodic memory |
 | [8. Configuration reference](08-configuration-reference.md) | `config/diag_agent.yaml`, environment overrides, file locations |
 | [9. Troubleshooting](09-troubleshooting.md) | Common errors and how to fix them |
+| [10. The GUI and the non-physical test case](10-gui-and-non-physical-faults.md) | Run the trail-trace mismatch case, its variants, and watch a diagnosis and the knowledge graph in the browser |
 
 ## The commands at a glance
 
@@ -28,7 +29,7 @@ All commands are run from the repository root:
 | `kb conformance` | Check that the knowledge base describes what the test bed actually emits |
 | `replay` | Diagnose one frozen incident (from a scenario file or `--db` and `--incident`) |
 | `score` | Replay many labelled incidents and score them against the hidden labels |
-| `serve` | Run the Incident Server (RESTCONF + SSE), optionally replaying a scenario into it |
+| `serve` | Run the Incident Server (RESTCONF + SSE) and the GUI at `/ui/`, optionally replaying a scenario into it |
 | `incidents`, `tree`, `notifications` | Inspect what is stored in the incident store |
 | `episodes list \| build` | Inspect or rebuild episodic memory |
 | `llm-check` | Send one tiny request to the configured LLM (the key is never printed) |

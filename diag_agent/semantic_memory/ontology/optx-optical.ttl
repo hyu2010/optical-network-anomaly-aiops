@@ -238,3 +238,101 @@ optx:onSpan        a owl:ObjectProperty ; rdfs:range optx:OmsSpan .
 optx:offsetInSpanKm a owl:DatatypeProperty ; rdfs:range xsd:decimal .
 optx:magnitudeDb   a owl:DatatypeProperty ; rdfs:range xsd:decimal .
 optx:detectorConfidence a owl:DatatypeProperty ; rdfs:range xsd:decimal .
+
+# ============================================================================
+#  Management plane, configuration intent and occurrence kinds (doc 09).
+#
+#  Entity / attribute rules (Janz, "Entities, Attributes and the Walks of
+#  Diagnosis", §3) applied here:
+#    E3/E7  equipment types, software releases, configuration items and log
+#           event types name things or form vocabularies -> entities
+#    E4     an intended value carries statements of its own (validity,
+#           provenance) -> optx:IntentStatement is an entity, not a literal
+#    P3     time-varying facts carry their interval (dx:validFrom/validTo)
+#    A1-A3  a command pattern or a parse pattern describes; it is read where
+#           the walk already is -> attribute
+#
+#  OPTION C.  Occurrences (alarms, PPE traces, log events, change records,
+#  sessions, controller jobs, device readings) are NOT entities of this map.
+#  They stay in their stores and are bound to the map by one shared
+#  application component, the OccurrenceBinder.  The map holds only what the
+#  binder needs to bind them: the KINDS of occurrence, the vocabulary that
+#  types each kind, the grain it binds at, and where its records live.
+# ============================================================================
+optx:EquipmentType a owl:Class ;
+    rdfs:comment "A kind of network element (E3, E7). Acquisition methods apply to equipment types."@en .
+optx:hasType     a owl:ObjectProperty ; rdfs:domain optx:NetworkElement ; rdfs:range optx:EquipmentType .
+optx:typeName    a owl:DatatypeProperty ; rdfs:domain optx:EquipmentType ; rdfs:range xsd:string .
+
+optx:SoftwareRelease a owl:Class ;
+    rdfs:comment "A software release of an equipment type or a management system (E3). Known defects are documented against releases."@en .
+optx:releaseId   a owl:DatatypeProperty ; rdfs:domain optx:SoftwareRelease ; rdfs:range xsd:string .
+optx:releaseOf   a owl:ObjectProperty ; rdfs:domain optx:SoftwareRelease ; rdfs:range optx:EquipmentType .
+optx:supersedes  a owl:ObjectProperty ; rdfs:domain optx:SoftwareRelease ; rdfs:range optx:SoftwareRelease ;
+    rdfs:comment "Release order (P1: order is a relation, walkable both ways)."@en .
+optx:runsRelease a owl:ObjectProperty ; rdfs:range optx:SoftwareRelease ;
+    rdfs:comment "The release the map CLAIMS an element runs (from inventory). A device reading of the release is an occurrence and may differ."@en .
+
+optx:ManagementEndpoint a owl:Class ;
+    rdfs:comment "Where and how an element's management interface is reached. Holds a REFERENCE to credentials, never the secret."@en .
+optx:reachableVia   a owl:ObjectProperty ; rdfs:range optx:ManagementEndpoint .
+optx:mgmtProtocol   a owl:DatatypeProperty ; rdfs:domain optx:ManagementEndpoint ; rdfs:range xsd:string .
+optx:mgmtAddress    a owl:DatatypeProperty ; rdfs:domain optx:ManagementEndpoint ; rdfs:range xsd:string .
+optx:credentialsRef a owl:DatatypeProperty ; rdfs:domain optx:ManagementEndpoint ; rdfs:range xsd:string .
+
+optx:ManagementSystem a owl:Class ; rdfs:subClassOf onm:Resource ;
+    rdfs:comment "A controller, orchestrator or collector. A fault can be located there (E5)."@en .
+optx:manages     a owl:ObjectProperty ; rdfs:domain optx:ManagementSystem ; rdfs:range optx:NetworkElement .
+optx:controlBoard a owl:ObjectProperty ; rdfs:domain optx:NetworkElement ; rdfs:range optx:SCCBoard ;
+    rdfs:comment "The board that runs the element's control software and holds its configuration database."@en .
+
+# ---- configuration intent: the map's configuration is a claim, with time and provenance
+optx:ConfigItem a owl:Class ;
+    rdfs:comment "Vocabulary of configuration items (E7): tx-sapi, exp-sapi, tx-pt, exp-pt, deg-threshold, backup.auto."@en .
+optx:itemKey     a owl:DatatypeProperty ; rdfs:domain optx:ConfigItem ; rdfs:range xsd:string .
+optx:IntentStatement a owl:Class ;
+    rdfs:comment "One intended value of one configuration item of one resource over one validity interval (E4, P3). Earlier statements are kept, so the map can be read as of any time."@en .
+optx:aboutResource a owl:ObjectProperty ; rdfs:domain optx:IntentStatement ; rdfs:range onm:Resource .
+optx:configItem    a owl:ObjectProperty ; rdfs:domain optx:IntentStatement ; rdfs:range optx:ConfigItem .
+optx:intendedValue a owl:DatatypeProperty ; rdfs:domain optx:IntentStatement ; rdfs:range xsd:string .
+optx:setBy         a owl:DatatypeProperty ; rdfs:domain optx:IntentStatement ; rdfs:range xsd:string ;
+    rdfs:comment "Provenance: who or what made the change (a user session, a controller job, commissioning)."@en .
+optx:intentFrom    a owl:DatatypeProperty ; rdfs:domain optx:IntentStatement ; rdfs:range xsd:dateTime .
+optx:intentTo      a owl:DatatypeProperty ; rdfs:domain optx:IntentStatement ; rdfs:range xsd:dateTime .
+
+# ---- occurrence kinds (Option C): what the binder binds, never the occurrences themselves
+optx:OccurrenceKind a owl:Class ;
+    rdfs:comment "A kind of occurrence held OUTSIDE the map and bound to it by the application (Option C). The individual occurrences are records in a store, identified by the store's own record identifier."@en .
+optx:kindKey       a owl:DatatypeProperty ; rdfs:domain optx:OccurrenceKind ; rdfs:range xsd:string .
+optx:storedIn      a owl:DatatypeProperty ; rdfs:domain optx:OccurrenceKind ; rdfs:range xsd:string ;
+    rdfs:comment "The store that holds the records."@en .
+optx:recordIdForm  a owl:DatatypeProperty ; rdfs:domain optx:OccurrenceKind ; rdfs:range xsd:string ;
+    rdfs:comment "How the stable identity of an occurrence is formed from its record."@en .
+optx:bindsAtGrain  a owl:ObjectProperty ; rdfs:domain optx:OccurrenceKind ;
+    rdfs:comment "Class-valued: the entity grain a record of this kind is bound to (E5)."@en .
+optx:typedBy       a owl:ObjectProperty ; rdfs:domain optx:OccurrenceKind ;
+    rdfs:comment "Class-valued: the vocabulary whose entities type records of this kind (optx:AlarmType, optx:LogEventType, ...)."@en .
+optx:arrival       a owl:DatatypeProperty ; rdfs:domain optx:OccurrenceKind ; rdfs:range xsd:string ;
+    rdfs:comment "stream = already in the data lake; on-demand = must be fetched by an acquisition method."@en .
+optx:bPromotion    a owl:DatatypeProperty ; rdfs:domain optx:OccurrenceKind ; rdfs:range xsd:string ;
+    rdfs:comment "Which of the rules B1-B5 this kind would meet in a production network, i.e. why it would later move into the map (Option B)."@en .
+
+optx:LogEventType a owl:Class ;
+    rdfs:comment "A typed log message or record type (E3, E7): its identifier, the pattern that recognises it and what it indicates."@en .
+optx:eventTypeId  a owl:DatatypeProperty ; rdfs:domain optx:LogEventType ; rdfs:range xsd:string .
+optx:logPattern   a owl:DatatypeProperty ; rdfs:domain optx:LogEventType ; rdfs:range xsd:string ;
+    rdfs:comment "Regular expression (attribute, A1-A3: read in place by the parser)."@en .
+optx:ofKind       a owl:ObjectProperty ; rdfs:domain optx:LogEventType ; rdfs:range optx:OccurrenceKind .
+optx:indicates    a owl:ObjectProperty ; rdfs:domain optx:LogEventType ;
+    rdfs:comment "Class-valued: the management Condition the event reports."@en .
+
+optx:ManagementCondition a owl:Class ; rdfs:subClassOf onm:Condition ;
+    rdfs:comment "Conditions of the control and management plane."@en .
+optx:ControlPlaneRestart   a owl:Class ; rdfs:subClassOf optx:ManagementCondition .
+optx:ConfigurationRestored a owl:Class ; rdfs:subClassOf optx:ManagementCondition .
+optx:ConfigurationChanged  a owl:Class ; rdfs:subClassOf optx:ManagementCondition .
+optx:OverheadApplied       a owl:Class ; rdfs:subClassOf optx:ManagementCondition .
+optx:BackupFailed          a owl:Class ; rdfs:subClassOf optx:ManagementCondition .
+optx:BackupCompleted       a owl:Class ; rdfs:subClassOf optx:ManagementCondition .
+optx:OperatorSession       a owl:Class ; rdfs:subClassOf optx:ManagementCondition .
+optx:ControllerActivity    a owl:Class ; rdfs:subClassOf optx:ManagementCondition .

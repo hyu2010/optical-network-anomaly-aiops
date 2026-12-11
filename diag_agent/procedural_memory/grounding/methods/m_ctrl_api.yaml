@@ -1,0 +1,5 @@
+id: M-CTRL-API
+observable: controller-actions
+steps:
+  - { id: a1, api: "actions", parse: ctrl_actions }
+classify: ctrl_actions

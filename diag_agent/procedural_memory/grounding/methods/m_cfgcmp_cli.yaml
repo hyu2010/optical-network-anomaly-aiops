@@ -1,0 +1,5 @@
+id: M-CFGCMP-CLI
+observable: config-drift
+steps:
+  - { id: d1, run: "display current-configuration", parse: running_config }
+classify: config_drift

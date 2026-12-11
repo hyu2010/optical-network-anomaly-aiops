@@ -56,11 +56,14 @@ class DiagnosisState(TypedDict, total=False):
     walk_visited: list
     closure: dict
     task: dict
+    context: list                      # occurrences in the data lake near onset, bound to the map (Option C)
+    chain: list                        # causes committed at each grade on the way down (doc 09 §7.1)
+    refine_no: int
 
 
 OWNERSHIP: dict[str, set[str]] = {
     "ingest": {"obs_log", "clock", "question", "closure"},
-    "frame": {"frame", "tree", "cycle", "clock", "mode", "budget", "pass_no"},
+    "frame": {"frame", "tree", "cycle", "clock", "mode", "budget", "pass_no", "context"},
     "raise_incident": {"incident", "incident_no", "task", "tree", "closure"},
     "retrieve_episodes": {"line_results", "tree"},
     "line_walk": {"line_results", "tree"},
@@ -75,6 +78,9 @@ OWNERSHIP: dict[str, set[str]] = {
     "execute_check": {"obs_log", "clock", "budget", "tree", "pending_check"},
     "wait": {"clock", "tree"},
     "widen": {"pass_no", "budget", "tree", "line_results"},
+    "refine": {"hypotheses", "ledger", "tree", "budget", "chain", "refine_no", "incident", "decision"},
+    "verify_check": {"obs_log", "clock", "budget", "tree", "incident"},
+    "collapse": {"hypotheses", "ledger", "chain", "decision"},
     "narrate": {"incident", "budget", "tree"},
     "update_incident": {"incident", "task"},
     "verify_gate": set(),
@@ -111,4 +117,7 @@ def initial_state(*, raw_incident_id: int, created_at: str, question: dict | Non
         "walk_visited": [],
         "closure": {},
         "task": {},
+        "context": [],
+        "chain": [],
+        "refine_no": 0,
     }

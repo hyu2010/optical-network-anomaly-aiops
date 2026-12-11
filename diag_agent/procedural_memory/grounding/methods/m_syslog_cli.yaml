@@ -1,0 +1,5 @@
+id: M-SYSLOG-CLI
+observable: restart-events
+steps:
+  - { id: l1, run: "display logbuffer from {t_from} to {t_to} | include SCC/|CFG/|OTU/5/OH_APPLY", parse: syslog }
+classify: restart_events

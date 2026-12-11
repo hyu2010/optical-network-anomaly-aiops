@@ -212,3 +212,17 @@ diag_agent/
 tests/diag_agent/            # unit, integration (replay), scenario matrix, leakage tests
 config/diag_agent.yaml       # LLM profiles and agent settings (doc 05 §6)
 ```
+
+## 10. Extension: binder, device access and acquisition (doc 09)
+
+| CoALA place | Added | Package |
+|---|---|---|
+| External grounding, digital | `DeviceAccess`: read-only, allowlisted, logged sessions to devices and the controller | `environment/mgmt/` |
+| External grounding, digital | `OccurrenceBinder`: the one component through which alarms, log events, change records, sessions and readings reach working memory, each bound to a graph entity and a type (Option C) | `environment/binding/` |
+| Procedural memory, grounding | `Acquisition`: the walk from a check to a method, the method executor, parsers and classifiers; method scripts | `procedural_memory/grounding/` |
+| Procedural memory, reasoning | Refinement lines, expectations and the terms on acquired evidence | `procedural_memory/reasoning/lines/refine.py`, `acq.py` |
+| Semantic memory | Schema additions in layers 1 and 2; `kb-nonphysical.ttl`; `g:intent`; management facts in `g:net` | `semantic_memory/` |
+| Working memory | Slots `context` (occurrences near onset), `chain` (causes committed at each grade), `refine_no` | `working_memory/state.py` |
+| Decision procedure | Nodes `refine`, `collapse`, `verify_check` | `decision_procedure/` |
+
+The decoupling rules of §8 hold: `procedural_memory.reasoning` still does not import `environment`; the binder and the device access are passed in through `Deps` by the composition root.

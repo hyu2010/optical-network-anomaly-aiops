@@ -4,6 +4,7 @@ Named graphs
   g:ontology             onm: + optx: + dx: TBox
   g:kb/<release>         fault modes, effects, roles, cascades, checks, rules, alarm types
   g:net/<tid>/<from>     lab-mesh resources from YANG
+  g:intent/<tid>/<from>  intended configuration, one statement per validity interval
   g:incident/<no>        closed incidents (closure lifecycle writer)
   g:stats/<date>         base rates (verified episodes only)
 The default graph holds the catalogue: dx:validFrom / dx:recordedAt /
@@ -30,7 +31,9 @@ from .namespaces import CASE, DX, G, KB, ONM, OPTX, net_ns, sparql_prefixes
 
 HERE = Path(__file__).resolve().parent
 ONTOLOGY_FILES = ["ontology/onm-rfc9940.ttl", "ontology/optx-optical.ttl", "ontology/dx-diagnosis.ttl"]
-KB_FILES = ["kb/kb-fault-modes.ttl"]
+KB_FILES = ["kb/kb-fault-modes.ttl", "kb/kb-nonphysical.ttl"]
+SCRIPTS_ROOT = HERE.parent / "procedural_memory" / "grounding"
+GRADE_RANK = {"Manifestation": 0, "Mechanism": 1, "Root": 2}
 
 
 def _now_iso() -> str:
@@ -59,8 +62,10 @@ class SemanticStore:
     # ================================================================== build
     @classmethod
     def build(cls, *, yang_dir: Path, catalog_dir: Path, repo_root: Path,
-              kb_release: str = "kb-2026.11.0", valid_from: str = "2026-11-01T00:00:00Z") -> "SemanticStore":
+              kb_release: str = "kb-2026.12.0", valid_from: str = "2026-11-01T00:00:00Z",
+              scripts_root: Path | None = None) -> "SemanticStore":
         from .loaders.catalog_to_rdf import catalog_graph
+        from .loaders.mgmt_to_rdf import intent_graph, method_step_graph, mgmt_graph, probable_cause_graph
         from .loaders.yang_to_rdf import load_topology, topology_to_graph
 
         ds = Dataset(default_union=True)
@@ -80,6 +85,10 @@ class SemanticStore:
             kb_g.add(t)
         for t in catalog_graph(catalog_dir, curated):
             kb_g.add(t)
+        for t in method_step_graph(curated, scripts_root or SCRIPTS_ROOT):
+            kb_g.add(t)
+        for t in probable_cause_graph(kb_g):
+            kb_g.add(t)
         cls._catalogue(ds, G[f"kb/{kb_release}"], valid_from, recorded, "DocumentationPublication",
                        "kb-fault-modes.ttl + data/alarm_*.json")
 
@@ -91,6 +100,16 @@ class SemanticStore:
             ng.add(t)
         cls._catalogue(ds, gname, valid_from, recorded, "Onboarding", "data/yang/{topology,tunnels,inventory}.json",
                        comment=f"topology_id {tid}")
+        for t in mgmt_graph(yang_dir, tid, sorted(topo.nes)):
+            ng.add(t)
+        ig = intent_graph(yang_dir, tid)
+        if len(ig):
+            iname = G[f"intent/{tid}/{valid_from[:10]}"]
+            ign = ds.graph(iname)
+            for t in ig:
+                ign.add(t)
+            cls._catalogue(ds, iname, valid_from, recorded, "Provisioning", "data/yang/intent.json",
+                           comment="intended configuration with validity intervals")
         return cls(ds, tid, kb_release)
 
     @staticmethod
@@ -216,7 +235,7 @@ class SemanticStore:
         self._rel_rev: dict[str, dict[str, list[str]]] = {}
 
         # fault modes
-        self._modes: dict[str, dict] = {}
+        self._all_modes: dict[str, dict] = {}
         for m in ds.subjects(RDF.type, DX.FaultMode):
             effects = []
             for e in ds.objects(m, DX.hasEffect):
@@ -243,7 +262,22 @@ class SemanticStore:
             for p in ds.objects(m, DX.hasParameter):
                 params.append({"name": str(ds.value(p, DX.paramName)), "min": _f(ds.value(p, DX.paramMin)),
                                "max": _f(ds.value(p, DX.paramMax)), "unit": str(ds.value(p, DX.paramUnit) or "")})
-            self._modes[local(m)] = {
+            expects = []
+            for e in ds.objects(m, DX.expects):
+                expects.append({"check": str(ds.value(ds.value(e, DX.onCheck), DX.checkId)),
+                                "from": str(ds.value(e, DX.targetFrom) or "location"),
+                                "role": local(ds.value(e, DX.targetRole)) if ds.value(e, DX.targetRole) else "SELF",
+                                "answer": str(ds.value(e, DX.answer)),
+                                "conclusive": bool(ds.value(e, DX.conclusive)) if ds.value(e, DX.conclusive) is not None else False,
+                                "strength": local(ds.value(e, DX.strength)) if ds.value(e, DX.strength) else "Expected"})
+            expects.sort(key=lambda e: (e["check"], e["from"], e["role"], e["answer"]))
+            self._all_modes[local(m)] = {
+                "grade": local(ds.value(m, DX.grade)) if ds.value(m, DX.grade) else "Root",
+                "refinement_only": bool(ds.value(m, DX.refinementOnly)) if ds.value(m, DX.refinementOnly) is not None else False,
+                "refinement_complete": bool(ds.value(m, DX.refinementComplete)) if ds.value(m, DX.refinementComplete) is not None else False,
+                "fault_class": str(ds.value(m, DX.faultClass) or "physical"),
+                "divergence": str(ds.value(m, DX.divergencePattern) or ""),
+                "expects": expects,
                 "id": local(m), "iri": m, "label": str(ds.value(m, RDFS.label) or local(m)),
                 "nature": local(ds.value(m, DX.nature)) if ds.value(m, DX.nature) else "",
                 "applies_to": local(ds.value(m, DX.appliesTo)),
@@ -257,6 +291,86 @@ class SemanticStore:
                 "resolve_advice": str(ds.value(m, DX.resolveAdvice) or ""),
                 "simulator_fault": str(ds.value(m, DX.simulatorFault) or ""),
             }
+        # first-pass modes: those the walk from the alarms may propose
+        self._modes = {k: v for k, v in self._all_modes.items() if not v["refinement_only"]}
+
+        # cause links (reified: where the cause lies, documented share, refines | causes)
+        self._cause_links: dict[str, list[dict]] = defaultdict(list)
+        for l in ds.subjects(RDF.type, DX.CauseLink):
+            self._cause_links[local(ds.value(l, DX.effectMode))].append({
+                "id": local(l), "effect": local(ds.value(l, DX.effectMode)), "cause": local(ds.value(l, DX.causeMode)),
+                "role": local(ds.value(l, DX.whereRole)), "share": float(ds.value(l, DX.share) or 0.0),
+                "kind": str(ds.value(l, DX.linkKind) or "causes")})
+        for v in self._cause_links.values():
+            v.sort(key=lambda x: x["id"])
+
+        # releases, known defects, log event types, observables, methods
+        self._releases: dict[str, dict] = {}
+        for r in ds.subjects(RDF.type, OPTX.SoftwareRelease):
+            self._releases[str(ds.value(r, OPTX.releaseId))] = {
+                "iri": r, "id": str(ds.value(r, OPTX.releaseId)),
+                "supersedes": [str(ds.value(o, OPTX.releaseId)) for o in ds.objects(r, OPTX.supersedes)]}
+        self._defects: list[dict] = []
+        for d in ds.subjects(RDF.type, DX.KnownDefect):
+            self._defects.append({
+                "node": local(d), "id": str(ds.value(d, DX.defectId)), "label": str(ds.value(d, RDFS.label) or ""),
+                "affects": sorted(str(ds.value(r, OPTX.releaseId)) for r in ds.objects(d, DX.affectsRelease)),
+                "fixed_in": sorted(str(ds.value(r, OPTX.releaseId)) for r in ds.objects(d, DX.fixedIn)),
+                "shows_as": sorted(local(m) for m in ds.objects(d, DX.showsAs)),
+                "signature": str(ds.value(d, DX.signature) or "")})
+        self._defects.sort(key=lambda d: d["id"])
+        self._event_types: dict[str, dict] = {}
+        for e in ds.subjects(RDF.type, OPTX.LogEventType):
+            kind = ds.value(e, OPTX.ofKind)
+            self._event_types[str(ds.value(e, OPTX.eventTypeId))] = {
+                "node": local(e), "id": str(ds.value(e, OPTX.eventTypeId)), "pattern": str(ds.value(e, OPTX.logPattern) or ""),
+                "kind": str(ds.value(kind, OPTX.kindKey)) if kind is not None else "",
+                "indicates": local(ds.value(e, OPTX.indicates)) if ds.value(e, OPTX.indicates) else "",
+                "rate": _f(ds.value(e, DX.backgroundRatePerYear)),
+                "can_cause": sorted(local(m) for m in ds.objects(e, DX.canCause))}
+        self._occ_kinds: dict[str, dict] = {}
+        for k in ds.subjects(RDF.type, OPTX.OccurrenceKind):
+            self._occ_kinds[str(ds.value(k, OPTX.kindKey))] = {
+                "node": local(k), "key": str(ds.value(k, OPTX.kindKey)), "stored_in": str(ds.value(k, OPTX.storedIn) or ""),
+                "record_id": str(ds.value(k, OPTX.recordIdForm) or ""), "arrival": str(ds.value(k, OPTX.arrival) or ""),
+                "grain": local(ds.value(k, OPTX.bindsAtGrain)) if ds.value(k, OPTX.bindsAtGrain) else "",
+                "typed_by": local(ds.value(k, OPTX.typedBy)) if ds.value(k, OPTX.typedBy) else "",
+                "b_rules": str(ds.value(k, OPTX.bPromotion) or ""), "complete": None}
+        for c in ds.subjects(RDF.type, DX.CompletenessDeclaration):
+            src = ds.value(c, DX.aboutSource)
+            if src is not None:
+                self._occ_kinds[str(ds.value(src, OPTX.kindKey))]["complete"] = bool(ds.value(c, DX.complete))
+        self._methods: dict[str, dict] = {}
+        for m in ds.subjects(RDF.type, DX.AcquisitionMethod):
+            vfr = ds.value(m, DX.validFromRelease)
+            self._methods[local(m)] = {
+                "node": local(m), "id": str(ds.value(m, DX.methodId)), "protocol": str(ds.value(m, DX.protocol) or ""),
+                "applies_to": local(ds.value(m, DX.appliesToType)) if ds.value(m, DX.appliesToType) else "",
+                "valid_from": str(ds.value(vfr, OPTX.releaseId)) if vfr is not None else "",
+                "minutes": float(ds.value(m, DX.minutes) or 0), "state_changing": bool(ds.value(m, DX.stateChanging)),
+                "needs_approval": bool(ds.value(m, DX.needsApproval)), "service_risk": str(ds.value(m, DX.serviceRisk) or "none"),
+                "script": str(ds.value(m, DX.script) or ""), "script_version": str(ds.value(m, DX.scriptVersion) or ""),
+                "produces": sorted(str(ds.value(e, OPTX.eventTypeId)) for e in ds.objects(m, DX.produces)),
+                "branching": (m, DX.startsAt, None) in ds}
+        self._observables: dict[str, dict] = {}
+        for o in ds.subjects(RDF.type, DX.Observable):
+            kind = ds.value(o, DX.yieldsKind)
+            self._observables[local(o)] = {
+                "node": local(o), "id": str(ds.value(o, DX.obsId)), "label": str(ds.value(o, RDFS.label) or ""),
+                "kind": str(ds.value(kind, OPTX.kindKey)) if kind is not None else "",
+                "methods": sorted(local(m) for m in ds.objects(o, DX.acquiredBy))}
+
+        # configuration intent, by (resource, item), ordered by validity
+        self._intent: dict[tuple[str, str], list[dict]] = defaultdict(list)
+        for st in ds.subjects(RDF.type, OPTX.IntentStatement):
+            res = self.yid(ds.value(st, OPTX.aboutResource))
+            item = str(ds.value(ds.value(st, OPTX.configItem), OPTX.itemKey))
+            self._intent[(res, item)].append({
+                "id": local(st), "resource": res, "item": item, "value": str(ds.value(st, OPTX.intendedValue)),
+                "from": _z(ds.value(st, OPTX.intentFrom)), "to": _z(ds.value(st, OPTX.intentTo)),
+                "origin": str(ds.value(st, OPTX.setBy) or "")})
+        for v in self._intent.values():
+            v.sort(key=lambda x: x["from"])
 
         # cascade rules
         self._cascades = []
@@ -280,6 +394,14 @@ class SemanticStore:
                 "position_tol_km": _f(ds.value(c, DX.positionToleranceKm)) or 0.4,
                 "clean_slope_max": _f(ds.value(c, DX.cleanSlopeMaxDbPerKm)) or 0.08,
                 "comment": str(ds.value(c, RDFS.comment) or ""),
+                "node": local(c),
+                "observes": local(ds.value(c, DX.observes)) if ds.value(c, DX.observes) else None,
+                "term_kind": str(ds.value(c, DX.termKind) or ""),
+                "classes": str(ds.value(c, DX.answerClasses) or "").split(),
+                "absent_class": str(ds.value(c, DX.absentClass) or "") or None,
+                "background_rate": _f(ds.value(c, DX.backgroundRatePerYear)),
+                "window_s": int(ds.value(c, DX.searchWindowS) or 900),
+                "complete_when": str(ds.value(c, DX.completeWhen) or ""),
             }
 
         # consistency rules
@@ -351,7 +473,98 @@ class SemanticStore:
         return self._modes
 
     def mode(self, mode_id: str) -> dict:
-        return self._modes[mode_id]
+        return self._all_modes[mode_id]
+
+    def all_modes(self) -> dict[str, dict]:
+        return self._all_modes
+
+    # ================================================================== cause structure and know-how
+    def cause_links(self, mode_id: str) -> list[dict]:
+        return list(self._cause_links.get(mode_id, []))
+
+    def descendants_of_mode(self, mode_id: str) -> set[str]:
+        out: set[str] = set()
+        stack = [mode_id]
+        while stack:
+            for l in self._cause_links.get(stack.pop(), []):
+                if l["cause"] not in out:
+                    out.add(l["cause"])
+                    stack.append(l["cause"])
+        return out
+
+    def known_defects(self) -> list[dict]:
+        return self._defects
+
+    def event_types(self) -> dict[str, dict]:
+        return self._event_types
+
+    def occurrence_kinds(self) -> dict[str, dict]:
+        return self._occ_kinds
+
+    def observables(self) -> dict[str, dict]:
+        return self._observables
+
+    def methods(self) -> dict[str, dict]:
+        return self._methods
+
+    def release_at_least(self, release: str, floor: str) -> bool:
+        """`release` is `floor` or supersedes it (transitively)."""
+        seen, stack = set(), [release]
+        while stack:
+            r = stack.pop()
+            if r == floor:
+                return True
+            if r in seen:
+                continue
+            seen.add(r)
+            stack += self._releases.get(r, {}).get("supersedes", [])
+        return False
+
+    def claimed_release(self, ne: str) -> str | None:
+        v = self.ds.value(self.iri(ne), OPTX.runsRelease)
+        return str(self.ds.value(v, OPTX.releaseId)) if v is not None else None
+
+    def equipment_type(self, yang_id: str) -> str | None:
+        v = self.ds.value(self.iri(yang_id), OPTX.hasType)
+        return local(v) if v is not None else None
+
+    def endpoint(self, yang_id: str) -> dict | None:
+        ep = self.ds.value(self.iri(yang_id), OPTX.reachableVia)
+        if ep is None:
+            return None
+        return {"node": local(ep), "protocol": str(self.ds.value(ep, OPTX.mgmtProtocol) or ""),
+                "address": str(self.ds.value(ep, OPTX.mgmtAddress) or ""),
+                "credentials_ref": str(self.ds.value(ep, OPTX.credentialsRef) or "")}
+
+    def manager_of(self, ne: str) -> str | None:
+        for s in self.ds.subjects(OPTX.manages, self.iri(ne)):
+            return self.yid(s)
+        return None
+
+    # ---- intent: the map's configuration is a claim with validity intervals (as-of reads)
+    def intent(self, resource: str, item: str, as_of: str) -> dict | None:
+        as_of = _z(as_of)
+        for st in self._intent.get((resource, item), []):
+            if st["from"] <= as_of and (st["to"] is None or as_of < st["to"]):
+                return st
+        return None
+
+    def intent_history(self, resource: str, item: str) -> list[dict]:
+        return list(self._intent.get((resource, item), []))
+
+    def intent_items(self, prefix: str, as_of: str) -> dict[tuple[str, str], dict]:
+        """Current intent of every (resource, item) of an NE (resource == NE or starts with 'NE.')."""
+        out = {}
+        for (res, item) in self._intent:
+            if res == prefix or res.startswith(prefix + "."):
+                st = self.intent(res, item, as_of)
+                if st:
+                    out[(res, item)] = st
+        return out
+
+    def intent_values(self, item: str, as_of: str) -> dict[str, str]:
+        return {res: st["value"] for (res, it) in self._intent if it == item
+                for st in [self.intent(res, it, as_of)] if st}
 
     def cascade_rules(self) -> list[dict]:
         return self._cascades
@@ -411,7 +624,8 @@ class SemanticStore:
         c = self.classes_of(yang_id)
         for k, name in (("OmsSpan", "span"), ("OtuLink", "otu"), ("OchTunnel", "och"), ("OduTunnel", "odu"),
                         ("OmsSection", "section"), ("Port", "port"), ("Board", "board"),
-                        ("NetworkElement", "ne"), ("ClientService", "service"), ("Amplifier", "amplifier")):
+                        ("NetworkElement", "ne"), ("ClientService", "service"), ("Amplifier", "amplifier"),
+                        ("ManagementSystem", "mgmt")):
             if k in c:
                 return name
         return "other"
@@ -551,6 +765,13 @@ class SemanticStore:
         return {"topology_id": self.topology_id, "kb_release": self.kb_release, "modes": len(self._modes),
                 "alarm_types": len(self._alarm_types), "checks": len(self._checks), "rules": len(self._rules),
                 "location_terms": len(self.location_terms()), "graphs": self.graphs()}
+
+
+def _z(v) -> str | None:
+    """ISO time normalised to seconds and 'Z', so that validity intervals compare as strings."""
+    if v is None or str(v) == "":
+        return None
+    return str(v)[:19] + "Z"
 
 
 def _f(v) -> float | None:

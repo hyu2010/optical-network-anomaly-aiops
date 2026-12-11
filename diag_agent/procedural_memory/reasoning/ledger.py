@@ -42,7 +42,8 @@ def synthesize(prior: dict[str, float], terms: list[dict], *, clip_nats: float =
         log[NOTA] += t["tau"] * nota_v
         applied.append({"name": t["name"], "tau": t["tau"], "values": {h: round(v, 4) for h, v in vals.items()},
                         "nota": round(nota_v, 4), "nota_mode": "neutral" if t.get("nota") == "neutral" else "charged",
-                        **({"rules": t["rules"]} if "rules" in t else {})})
+                        **({"rules": t["rules"]} if "rules" in t else {}),
+                        **{k: t[k] for k in ("observed", "declined") if k in t}})
     m = max(log.values())
     w = {h: math.exp(v - m) for h, v in log.items()}
     z = sum(w.values())

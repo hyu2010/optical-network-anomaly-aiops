@@ -203,10 +203,21 @@ def _run_trigger(body: dict) -> dict:
         topology_id=TOPOLOGY.topology_id(), alarms=suppressed,
         ppe_traces=ppe_traces, note="GUI trigger (suppressed)", created_at=base_iso,
     )
+    # Optional management plane behind a config_mismatch (docs/design/09 §6):
+    # {"cause": "stale_restore", "cause_args": {"sub_cause": "kd0417"}}
+    mgmt_note = None
+    if body.get("cause"):
+        try:
+            mgmt_note = _plant_mgmt(conn, (sid_raw, sid_sup), fault_type, args, base_dt,
+                                    body["cause"], body.get("cause_args") or {})
+        except (ValueError, StopIteration, OSError) as exc:
+            conn.close()
+            return {"error": f"management plane failed: {exc}"}
     conn.close()
     return {
         "incident_id_raw":        sid_raw,
         "incident_id_suppressed": sid_sup,
+        "mgmt_plane":             mgmt_note,
         "fault_type":             fault_type,
         "fault_target":           target_str,
         "target_kind":            target_kind,
@@ -216,6 +227,23 @@ def _run_trigger(body: dict) -> dict:
                         "fault_target": target_str}],
         "ppe_trace_count":        len(ppe_traces),
     }
+
+
+def _plant_mgmt(conn, incident_ids, fault_type: str, args: list, base_dt, cause: str, cause_args: dict) -> str:
+    """Plant device and management-system state for a config_mismatch."""
+    import json as _json
+    from simulator.simulator import mgmt_plane
+    if fault_type != "config_mismatch":
+        raise ValueError("a cause can only be planted behind config_mismatch")
+    port = args[2] if len(args) > 2 else ""
+    intent_path = os.path.join(os.path.dirname(db.DEFAULT_DB), "yang", "intent.json")
+    with open(intent_path) as f:
+        statements = _json.load(f)["diag-agent-intent:intent"]["statement"]
+    built = mgmt_plane.build(TOPOLOGY, statements, port=port, created_at=base_dt.replace(microsecond=0),
+                             cause=cause, cause_args=cause_args)
+    for iid in incident_ids:
+        mgmt_plane.store(conn, iid, built)
+    return f"{cause} planted at {built['far']} / {built['near']}"
 
 
 # ---------------------------------------------------------------------------

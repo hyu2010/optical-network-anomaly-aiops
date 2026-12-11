@@ -118,3 +118,7 @@ A payload that fails validation raises `ValidationFailed`, so a bug cannot publi
 | `always`, `debug` | Validate every payload |
 | `sample` | Validate 1% of payloads |
 | `off` | Do not validate |
+
+## 5.7 The GUI
+
+`serve` also mounts a web page at `http://127.0.0.1:8040/ui/` that plays a stored diagnosis step by step and draws the knowledge graph in its three layers. See [guide 10](10-gui-and-non-physical-faults.md). The page's routes (`/ui/`, `/diag/v1/ui/...`, `/diag/v1/kg/...`) are not protected by the bearer tokens, and `POST /diag/v1/ui/run` starts a replay; keep the server on localhost or start it with `--no-ui`.

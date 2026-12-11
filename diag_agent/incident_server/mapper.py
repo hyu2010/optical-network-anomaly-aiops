@@ -58,7 +58,7 @@ def priority(view: dict) -> str:
 
 def category(view: dict) -> str:
     lead = view.get("leader")
-    if lead and view.get("decision") in ("committed",):
+    if lead and view.get("decision") in ("committed", "refining"):
         return lead.get("category") or f"{INC}:network"
     frame = view.get("frame") or {}
     anchor = next((it for it in frame.get("items", []) if it["id"] == frame.get("anchor")), None)
@@ -86,13 +86,26 @@ def _events(view: dict, mode: str) -> list[dict]:
                     "metric": {k: v for k, v in (("resource", p["och"]), ("metric-name", p["metric_name"]),
                                                  ("threshold-value", dec(p.get("threshold"), 2)),
                                                  ("observed-value", dec(p.get("observed"), 2))) if v is not None}})
+    for a in view.get("acq_events", []):
+        base = "config-read" if a["kind"] == "config-read" else "log-event"
+        ne = a["resource"].split(".", 1)[0].lower()
+        out.append({"type": f"{INC}:notif" if mode == "strict" else f"{EXT}:{base}", "event-id": a["event_id"],
+                    "notification": {"event-time": a["time"], "hostname": f"ne-{ne}.lab.example"}})
     return out
+
+
+def _acq_type(view: dict, event_id: str, mode: str) -> str:
+    if mode == "strict":
+        return f"{INC}:notif"
+    a = next((x for x in view.get("acq_events", []) if x["event_id"] == event_id), None)
+    return f"{EXT}:{'config-read' if a and a['kind'] == 'config-read' else 'log-event'}"
 
 
 def _cause_entries(view: dict, mode: str) -> list[dict]:
     members = []
-    if view.get("decision") == "committed" and view.get("leader"):
-        members = [view["leader"]]
+    if view.get("decision") in ("committed", "refining") and view.get("leader"):
+        # the causes committed at each grade on the way down, then the deepest one reached
+        members = list(view.get("chain") or []) + [view["leader"]]
     elif view.get("set"):
         members = view["set"]
     out: dict[tuple, dict] = {}
@@ -104,9 +117,11 @@ def _cause_entries(view: dict, mode: str) -> list[dict]:
         res = {"name": m["location"], "cause-name": cname}
         if m.get("resource_detail"):
             res["detail"] = m["resource_detail"]
-        if key in out:
+        if key in out:                       # same node and cause name: one entry, every grade in its detail
             if all(r["name"] != m["location"] for r in out[key]["resource"]):
                 out[key]["resource"].append(res)
+            if detail not in out[key]["detail"]:
+                out[key]["detail"] += " " + detail
             continue
         out[key] = {"node-ref": node, "network-ref": m.get("network_ref", "optical-topo"), "cause-name": cname,
                     "detail": detail, "resource": [res]}
@@ -139,9 +154,9 @@ def incident_info(view: dict, mode: str = "extended") -> dict[str, Any]:
     }
     if view.get("detail"):
         info["detail"] = view["detail"]
-    if view.get("resolve_advice") and view.get("decision") == "committed":
+    if view.get("resolve_advice") and view.get("decision") in ("committed", "refining"):
         info["resolve-advice"] = view["resolve_advice"]
-    srcs = _sources(view) if view.get("decision") in ("committed", "set-reported") else []
+    srcs = _sources(view) if view.get("decision") in ("committed", "set-reported", "refining") else []
     if srcs:
         info["sources"] = {"source": srcs}
     causes = _cause_entries(view, mode)
@@ -149,7 +164,8 @@ def incident_info(view: dict, mode: str = "extended") -> dict[str, Any]:
         info["probable-causes"] = {"probable-cause": causes}
         pe = []
         for t, eid in view.get("probable_events", []):
-            typ = f"{INC}:alarm" if t == "alarm" else (f"{INC}:metric" if mode == "strict" else f"{EXT}:ppe-anomaly")
+            typ = f"{INC}:alarm" if t == "alarm" else _acq_type(view, eid, mode) if t == "acq" else \
+                (f"{INC}:metric" if mode == "strict" else f"{EXT}:ppe-anomaly")
             if (typ, eid) in ev_keys and {"type": typ, "event-id": eid} not in pe:
                 pe.append({"type": typ, "event-id": eid})
         if pe:

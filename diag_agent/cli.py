@@ -200,11 +200,12 @@ def cmd_score(args) -> int:
         agent.close()
         rows.append(sc)
         mark = "✔" if sc["correct"] else ("~" if sc["truth_in_90_set"] else "✘")
-        print(f"{mark} #{i:<3} {sc['truth']['fault_type']:<22} -> {st['decision']:<9} {sc['leader']['mode']} @ "
+        what = sc["truth"]["fault_type"] + (f"/{sc['truth']['cause']}" if sc["truth"].get("cause") else "")
+        print(f"{mark} #{i:<3} {what:<22} -> {st['decision']:<9} {sc['leader']['mode']} @ "
               f"{sc['leader']['location']} P {sc['leader']['p']:.3f}  checks {len(sc['checks'])}", flush=True)
     n = len(rows)
     print(f"\ncorrect commits {sum(r['correct'] for r in rows)}/{n}, wrong commits "
-          f"{sum(r['committed'] and not r['correct'] for r in rows)}/{n}, truth in the 90% set "
+          f"{sum(r['committed'] and not r['correct'] and not r.get('partial') for r in rows)}/{n}, truth in the 90% set "
           f"{sum(r['truth_in_90_set'] or r['correct'] for r in rows)}/{n}")
     if args.json:
         Path(args.json).write_text(json.dumps(rows, indent=1) + "\n")
@@ -276,7 +277,8 @@ def cmd_serve(args) -> int:
     from .incident_server.api import create_app
     s = _settings(args)
     svc = _service(args)
-    app = create_app(svc, tokens=s.get("incident_server.tokens") or {})
+    from .ui.backend import UiBackend
+    app = create_app(svc, tokens=s.get("incident_server.tokens") or {}, ui=None if args.no_ui else UiBackend(s, svc))
     host = args.host or s.get("incident_server.host", "127.0.0.1")
     port = args.port or int(s.get("incident_server.port", 8040))
     if args.scenario or args.incident is not None:
@@ -291,7 +293,8 @@ def cmd_serve(args) -> int:
             agent.close()
 
         threading.Thread(target=run, daemon=True).start()
-    print(f"Incident Server on http://{host}:{port}  (RESTCONF under /restconf, trees under /diag/v1)", flush=True)
+    print(f"Incident Server on http://{host}:{port}  (RESTCONF under /restconf, trees under /diag/v1"
+          + ("" if args.no_ui else f", GUI at http://{host}:{port}/ui/") + ")", flush=True)
     uvicorn.run(app, host=host, port=port, log_level=args.log_level)
     return 0
 
@@ -379,6 +382,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--port", type=int)
     p.add_argument("--start-delay", type=float, default=1.0, help="seconds before the replay starts")
     p.add_argument("--log-level", default="warning")
+    p.add_argument("--no-ui", action="store_true", help="do not mount the web GUI")
     p.set_defaults(fn=cmd_serve)
 
     for name, fn, hlp in (("incidents", cmd_incidents, "list incidents in the store"),

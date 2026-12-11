@@ -111,3 +111,18 @@ Each closed diagnosis with a commit can write an episode (unless you pass `--no-
 | `rejected` | 0.0 |
 
 The analogy line retrieves the top-k episodes by weighted Jaccard similarity of the frame's role signature, and transfers their conclusions onto the current resources.
+
+## 7.6 Non-physical fixtures
+
+`tests/diag_agent/fixtures/nonphysical.db` holds seven `config_mismatch` incidents with a cause planted in the management plane (`python tools/make_fixtures.py nonphysical`). The scorer reads the planted chain from `mgmt_labels` and reports a commit as correct only if the root cause matches; a correct manifestation or mechanism with "cause not determined" counts as partial (`~`).
+
+```bash
+.venv/bin/python -m diag_agent score --no-llm --db tests/diag_agent/fixtures/nonphysical.db
+.venv/bin/python -m pytest tests/diag_agent/test_nonphysical.py -q
+```
+
+See [guide 10](10-gui-and-non-physical-faults.md). After changing a prompt or the first-pass knowledge, re-record the fibre-cut LLM cassette, or `test_a4` fails with a cassette miss:
+
+```bash
+.venv/bin/python -m diag_agent replay --scenario tests/diag_agent/scenarios/fiber_cut_oms3.yaml --cache-mode read_write --no-learn --store /tmp/c.sqlite
+```

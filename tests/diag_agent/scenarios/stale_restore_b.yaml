@@ -1,0 +1,15 @@
+# Non-physical fault (doc 08): trace mismatch at C.OTU.line_from_B, traced to a
+# software defect on B.  Same alarm cascade as a plain config_mismatch; the
+# cause is planted in the management plane (tools/make_fixtures.py nonphysical).
+incident_db: tests/diag_agent/fixtures/nonphysical.db
+raw_incident_id: 61
+view: raw
+ppe_access: on_demand
+llm: { profile: none }
+episodic: tests/diag_agent/fixtures/episodes_warm.sqlite
+client_script:                      # the OSS side, driven by the replay clock
+  - { at: "+40s",       rpc: incident-diagnose,    input: { ticket-no: TT-20261210-0061 } }
+  - { at: "09:45:00Z",  rpc: incident-acknowledge, input: { ticket-no: TT-20261210-0061 } }
+  - { at: "09:50:00Z",  rpc: incident-resolve,     input: { ticket-no: TT-20261210-0061 } }
+repair: { at: "09:55:10Z", clears: root_symptoms, note: "three items re-applied on B; dbbackupd restarted; backup forced" }
+field_oracle: enabled               # not used in this run (no field check is chosen)

@@ -1,0 +1,10 @@
+# The same signature on other elements of the release.  One session per
+# element; the elements come from the map (every optx:NetworkElement).
+id: M-POP
+observable: defect-population
+foreach: network-elements
+steps:
+  - { id: p1, run: "display version", parse: version }
+  - { id: p2, run: "display database backup-status", parse: db_backup }
+  - { id: p3, run: "display process dbbackupd", parse: process }
+classify: population

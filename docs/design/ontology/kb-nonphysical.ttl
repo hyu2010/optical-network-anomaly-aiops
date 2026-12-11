@@ -1,0 +1,328 @@
+@prefix onm:  <https://optical-aiops.example/ns/rfc9940#> .
+@prefix optx: <https://optical-aiops.example/ns/optical#> .
+@prefix dx:   <https://optical-aiops.example/ns/diagnosis#> .
+@prefix kb:   <https://optical-aiops.example/kb#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+# ============================================================================
+#  kb: — non-physical faults and the know-how to diagnose them (kb-2026.12.0).
+#    §G location roles used by cause links and expectations
+#    §H fault modes below CONFIG_MISMATCH, by grade
+#    §I cause links (reified: where the cause lies, documented share)
+#    §J equipment types, releases, known defects
+#    §K occurrence kinds and log event types (Option C: types only)
+#    §L observables, acquisition methods, checks
+#    §M completeness of occurrence sources
+#  Every mode here is dx:refinementOnly: it is proposed by a refinement pass
+#  through a cause link, never by the first-pass walk from the alarms.
+# ============================================================================
+
+# ---------------------------------------------------------------------------- §G
+kb:PEER_TX_PORT a dx:LocationRole ; dx:termId "peer_tx_port" ; dx:anchorKind "port" ;
+    dx:meaning "The transmit port at the far end of the OTU pipe received at this port."@en ;
+    dx:walkPattern "?l a optx:OtuLink ; optx:rxPort ?anchor ; optx:txPort ?target ." ; dx:resultClass optx:Port .
+kb:PEER_RX_PORT a dx:LocationRole ; dx:termId "peer_rx_port" ; dx:anchorKind "port" ;
+    dx:meaning "The receive port at the far end of the OTU pipe transmitted from this port."@en ;
+    dx:walkPattern "?l a optx:OtuLink ; optx:txPort ?anchor ; optx:rxPort ?target ." ; dx:resultClass optx:Port .
+kb:NE_OF a dx:LocationRole ; dx:termId "ne_of" ; dx:anchorKind "any" ;
+    dx:meaning "The network element hosting this port or board (or the element itself)."@en ;
+    dx:walkPattern "{ ?b optx:hasPort ?anchor . ?target optx:hostsBoard ?b } UNION { ?target optx:hostsBoard ?anchor } UNION { ?anchor a optx:NetworkElement . BIND(?anchor AS ?target) }" ;
+    dx:resultClass optx:NetworkElement .
+kb:BOARD_OF a dx:LocationRole ; dx:termId "board_of" ; dx:anchorKind "port" ;
+    dx:meaning "The board hosting this port."@en ;
+    dx:walkPattern "?target optx:hasPort ?anchor ." ; dx:resultClass optx:Board .
+kb:SCC_OF_NE a dx:LocationRole ; dx:termId "scc_of_ne" ; dx:anchorKind "ne" ;
+    dx:meaning "The control board of this network element."@en ;
+    dx:walkPattern "?anchor optx:controlBoard ?target ." ; dx:resultClass optx:SCCBoard .
+
+# ---------------------------------------------------------------------------- §H
+kb:CONFIG_MISMATCH dx:grade dx:Manifestation ; dx:faultClass "configuration" ; dx:refinementComplete true ;
+    rdfs:comment "Class of manifestations: something about the overhead received at this port does not match what the port expects. Its refinements say which end is wrong."@en .
+
+kb:OH_EXPECT_MISSET a dx:FaultMode ; rdfs:label "Expected overhead mis-set at the receiving port"@en ;
+    dx:nature dx:Configuration ; dx:appliesTo optx:Port ; dx:baseRatePerYear 0.012 ; dx:refinementOnly true ;
+    dx:grade dx:Manifestation ; dx:faultClass "configuration" ; dx:divergencePattern "arbitrary" ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_OH_READ ; dx:targetFrom "location" ; dx:targetRole kb:SELF ;
+                 dx:answer "expect-wrong" ; dx:strength dx:Required ] ,
+               [ a dx:Expectation ; dx:onCheck kb:CHK_OH_READ ; dx:targetFrom "location" ; dx:targetRole kb:PEER_TX_PORT ;
+                 dx:answer "tx-as-intended" ; dx:strength dx:Required ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:overhead-expected-mismatch" ;
+    dx:incidentCategory "ietf-incident:network" ;
+    dx:resolveAdvice "Set the expected trail trace and payload type at {location} to the intended values."@en .
+
+kb:OH_TX_WRONG a dx:FaultMode ; rdfs:label "Wrong overhead transmitted by the far-end port"@en ;
+    dx:nature dx:Configuration ; dx:appliesTo optx:Port ; dx:baseRatePerYear 0.016 ; dx:refinementOnly true ;
+    dx:grade dx:Manifestation ; dx:faultClass "configuration" ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_OH_READ ; dx:targetFrom "location" ; dx:targetRole kb:PEER_RX_PORT ;
+                 dx:answer "tx-wrong" ; dx:strength dx:Required ] ,
+               [ a dx:Expectation ; dx:onCheck kb:CHK_OH_READ ; dx:targetFrom "location" ; dx:targetRole kb:SELF ;
+                 dx:answer "tx-differs" ; dx:strength dx:Required ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:overhead-transmit-mismatch" ;
+    dx:incidentCategory "ietf-incident:network" ;
+    dx:resolveAdvice "Re-apply the intended trail trace and payload type on {location}."@en .
+
+kb:MISCONNECTION a dx:FaultMode ; rdfs:label "Another trail's signal connected to this transmit port"@en ;
+    dx:nature dx:Configuration ; dx:appliesTo optx:Port ; dx:baseRatePerYear 0.005 ; dx:refinementOnly true ;
+    dx:grade dx:Root ; dx:faultClass "configuration" ; dx:divergencePattern "other-trail" ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_OH_READ ; dx:targetFrom "location" ; dx:targetRole kb:PEER_RX_PORT ;
+                 dx:answer "other-trail" ; dx:strength dx:Required ] ,
+               [ a dx:Expectation ; dx:onCheck kb:CHK_OH_READ ; dx:targetFrom "location" ; dx:targetRole kb:SELF ;
+                 dx:answer "tx-as-intended" ; dx:strength dx:Required ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:misconnection" ;
+    dx:incidentCategory "ietf-incident:network" ;
+    dx:resolveAdvice "Correct the cross-connect or patch feeding {location}: the far end receives another trail's signal."@en .
+
+kb:OTU_RX_OH_FAULT a dx:FaultMode ; rdfs:label "Overhead processing fault at the receiving port (hardware)"@en ;
+    dx:nature dx:Equipment ; dx:appliesTo optx:Port ; dx:baseRatePerYear 0.003 ; dx:refinementOnly true ;
+    dx:grade dx:Root ; dx:faultClass "physical" ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_OH_READ ; dx:targetFrom "location" ; dx:targetRole kb:SELF ;
+                 dx:answer "unstable" ; dx:strength dx:Required ] ,
+               [ a dx:Expectation ; dx:onCheck kb:CHK_OH_READ ; dx:targetFrom "location" ; dx:targetRole kb:PEER_TX_PORT ;
+                 dx:answer "tx-as-intended" ; dx:strength dx:Required ] ;
+    dx:incidentCauseName "ietf-incident:interface-hardware-failure" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:overhead-processing-fault" ;
+    dx:incidentCategory "ietf-incident:line-card" ;
+    dx:resolveAdvice "The overhead read at {location} is unstable while the far end transmits the intended values: replace the receiving unit."@en .
+
+kb:CFG_MANUAL_CHANGE a dx:FaultMode ; rdfs:label "Configuration changed by an operator session"@en ;
+    dx:nature dx:Configuration ; dx:appliesTo optx:NetworkElement ; dx:baseRatePerYear 0.02 ; dx:refinementOnly true ;
+    dx:grade dx:Root ; dx:faultClass "configuration" ; dx:divergencePattern "arbitrary" ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_CHANGE_LOG ; dx:targetFrom "about" ; dx:targetRole kb:SELF ;
+                 dx:answer "user" ; dx:strength dx:Required ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:manual-configuration-change" ;
+    dx:incidentCategory "ietf-incident:maintenance" ;
+    dx:resolveAdvice "An operator session changed {about}: restore the intended values and review the change with its author."@en .
+
+kb:CTRL_MISPROVISION a dx:FaultMode ; rdfs:label "Wrong configuration pushed by the controller"@en ;
+    dx:nature dx:Configuration ; dx:appliesTo optx:NetworkElement ; dx:baseRatePerYear 0.01 ; dx:refinementOnly true ;
+    dx:grade dx:Root ; dx:faultClass "management-system" ; dx:divergencePattern "arbitrary" ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_CHANGE_LOG ; dx:targetFrom "about" ; dx:targetRole kb:SELF ;
+                 dx:answer "controller" ; dx:strength dx:Required ] ,
+               [ a dx:Expectation ; dx:onCheck kb:CHK_CTRL_ACTION_LOG ; dx:targetFrom "location" ; dx:targetRole kb:SELF ;
+                 dx:answer "edit" ; dx:strength dx:Required ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:controller-misprovisioning" ;
+    dx:incidentCategory "ietf-incident:network" ;
+    dx:resolveAdvice "The controller pushed wrong values to {about}: restore the intended values and correct the controller's rendering before it repeats the error."@en .
+
+kb:CFG_REVERT_ON_RESET a dx:FaultMode ; rdfs:label "Configuration reverted by a restore after a control-plane restart"@en ;
+    dx:nature dx:Configuration ; dx:appliesTo optx:NetworkElement ; dx:baseRatePerYear 0.008 ; dx:refinementOnly true ;
+    dx:grade dx:Mechanism ; dx:faultClass "element-software" ; dx:divergencePattern "earlier-intent" ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_CHANGE_LOG ; dx:targetFrom "about" ; dx:targetRole kb:SELF ;
+                 dx:answer "none" ; dx:strength dx:Required ] ,
+               [ a dx:Expectation ; dx:onCheck kb:CHK_SYSLOG_SEARCH ; dx:targetFrom "location" ; dx:targetRole kb:SELF ;
+                 dx:answer "reset+restore" ; dx:strength dx:Required ] ,
+               [ a dx:Expectation ; dx:onCheck kb:CHK_CONFIG_COMPARE ; dx:targetFrom "location" ; dx:targetRole kb:SELF ;
+                 dx:answer "after-backup-only" ; dx:strength dx:Expected ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:software-defect" ;
+    dx:incidentCategory "ietf-incident:device-software" ;
+    dx:resolveAdvice "{location} restored a stale configuration database after a control-plane restart: re-apply every change made since the backup date."@en .
+
+kb:BOARD_REPLACED_UNPROVISIONED a dx:FaultMode ; rdfs:label "Board replaced by an unprovisioned spare"@en ;
+    dx:nature dx:Configuration ; dx:appliesTo optx:Board ; dx:baseRatePerYear 0.004 ; dx:refinementOnly true ;
+    dx:grade dx:Root ; dx:faultClass "configuration" ;
+    dx:hasEffect [ dx:predictsCondition optx:EquipmentDown ; dx:atRole kb:SELF ; dx:inLayer optx:EQUIPMENT ;
+                   dx:strength dx:Required ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:board-unprovisioned" ;
+    dx:incidentCategory "ietf-incident:maintenance" ;
+    dx:resolveAdvice "Provision the replaced board {location} from the intended configuration."@en .
+
+kb:SW_DB_BACKUP_STALL a dx:FaultMode ; rdfs:label "Software defect: the configuration-database backup task stalls silently"@en ;
+    dx:nature dx:Configuration ; dx:appliesTo optx:SCCBoard ; dx:baseRatePerYear 0.006 ; dx:refinementOnly true ;
+    dx:grade dx:Root ; dx:faultClass "element-software" ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_DB_BACKUP_STATUS ; dx:targetFrom "location" ; dx:targetRole kb:NE_OF ;
+                 dx:answer "stalled-silent" ; dx:strength dx:Required ] ,
+               [ a dx:Expectation ; dx:onCheck kb:CHK_POPULATION ; dx:targetFrom "location" ; dx:targetRole kb:NE_OF ;
+                 dx:answer "same-release-only" ; dx:strength dx:Expected ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:software-defect" ;
+    dx:incidentCategory "ietf-incident:device-software" ;
+    dx:resolveAdvice "Restart the backup task on {source_ne}, force a database backup and upgrade to the fixed release."@en .
+
+kb:SCC_FLASH_FAULT a dx:FaultMode ; rdfs:label "Control-board storage fault: database backups fail"@en ;
+    dx:nature dx:Equipment ; dx:appliesTo optx:SCCBoard ; dx:baseRatePerYear 0.004 ; dx:refinementOnly true ;
+    dx:grade dx:Root ; dx:faultClass "physical" ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_DB_BACKUP_STATUS ; dx:targetFrom "location" ; dx:targetRole kb:NE_OF ;
+                 dx:answer "storage-fault" ; dx:strength dx:Required ; dx:conclusive true ] ;
+    dx:incidentCauseName "ietf-incident:hardware-failure" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:storage-fault" ;
+    dx:incidentCategory "ietf-incident:device-hardware" ;
+    dx:resolveAdvice "Replace the control board {location}: its storage reports bad blocks and write errors, so no backup has completed."@en .
+
+kb:AUTO_BACKUP_DISABLED a dx:FaultMode ; rdfs:label "Automatic database backup disabled"@en ;
+    dx:nature dx:Configuration ; dx:appliesTo optx:NetworkElement ; dx:baseRatePerYear 0.004 ; dx:refinementOnly true ;
+    dx:grade dx:Root ; dx:faultClass "configuration" ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_DB_BACKUP_STATUS ; dx:targetFrom "location" ; dx:targetRole kb:SELF ;
+                 dx:answer "disabled" ; dx:strength dx:Required ; dx:conclusive true ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:backup-disabled" ;
+    dx:incidentCategory "ietf-incident:maintenance" ;
+    dx:resolveAdvice "Re-enable the automatic database backup on {location} and force a backup."@en .
+
+# ---------------------------------------------------------------------------- §I cause links
+kb:CL01 a dx:CauseLink ; dx:effectMode kb:CONFIG_MISMATCH ; dx:causeMode kb:OH_EXPECT_MISSET ; dx:whereRole kb:SELF ;         dx:linkKind "refines" ; dx:share 0.36 .
+kb:CL02 a dx:CauseLink ; dx:effectMode kb:CONFIG_MISMATCH ; dx:causeMode kb:OH_TX_WRONG ;      dx:whereRole kb:PEER_TX_PORT ; dx:linkKind "refines" ; dx:share 0.40 .
+kb:CL03 a dx:CauseLink ; dx:effectMode kb:CONFIG_MISMATCH ; dx:causeMode kb:MISCONNECTION ;    dx:whereRole kb:PEER_TX_PORT ; dx:linkKind "refines" ; dx:share 0.14 .
+kb:CL04 a dx:CauseLink ; dx:effectMode kb:CONFIG_MISMATCH ; dx:causeMode kb:OTU_RX_OH_FAULT ;  dx:whereRole kb:SELF ;         dx:linkKind "refines" ; dx:share 0.10 .
+kb:CL11 a dx:CauseLink ; dx:effectMode kb:OH_TX_WRONG ; dx:causeMode kb:CFG_MANUAL_CHANGE ;   dx:whereRole kb:NE_OF ;    dx:linkKind "causes" ; dx:share 0.34 .
+kb:CL12 a dx:CauseLink ; dx:effectMode kb:OH_TX_WRONG ; dx:causeMode kb:CTRL_MISPROVISION ;   dx:whereRole kb:NE_OF ;    dx:linkKind "causes" ; dx:share 0.28 .
+kb:CL13 a dx:CauseLink ; dx:effectMode kb:OH_TX_WRONG ; dx:causeMode kb:CFG_REVERT_ON_RESET ; dx:whereRole kb:NE_OF ;    dx:linkKind "causes" ; dx:share 0.28 .
+kb:CL14 a dx:CauseLink ; dx:effectMode kb:OH_TX_WRONG ; dx:causeMode kb:BOARD_REPLACED_UNPROVISIONED ; dx:whereRole kb:BOARD_OF ; dx:linkKind "causes" ; dx:share 0.10 .
+kb:CL21 a dx:CauseLink ; dx:effectMode kb:OH_EXPECT_MISSET ; dx:causeMode kb:CFG_MANUAL_CHANGE ;   dx:whereRole kb:NE_OF ; dx:linkKind "causes" ; dx:share 0.45 .
+kb:CL22 a dx:CauseLink ; dx:effectMode kb:OH_EXPECT_MISSET ; dx:causeMode kb:CTRL_MISPROVISION ;   dx:whereRole kb:NE_OF ; dx:linkKind "causes" ; dx:share 0.30 .
+kb:CL23 a dx:CauseLink ; dx:effectMode kb:OH_EXPECT_MISSET ; dx:causeMode kb:CFG_REVERT_ON_RESET ; dx:whereRole kb:NE_OF ; dx:linkKind "causes" ; dx:share 0.25 .
+kb:CL31 a dx:CauseLink ; dx:effectMode kb:CFG_REVERT_ON_RESET ; dx:causeMode kb:SW_DB_BACKUP_STALL ;   dx:whereRole kb:SCC_OF_NE ; dx:linkKind "causes" ; dx:share 0.36 .
+kb:CL32 a dx:CauseLink ; dx:effectMode kb:CFG_REVERT_ON_RESET ; dx:causeMode kb:SCC_FLASH_FAULT ;      dx:whereRole kb:SCC_OF_NE ; dx:linkKind "causes" ; dx:share 0.32 .
+kb:CL33 a dx:CauseLink ; dx:effectMode kb:CFG_REVERT_ON_RESET ; dx:causeMode kb:AUTO_BACKUP_DISABLED ; dx:whereRole kb:SELF ;      dx:linkKind "causes" ; dx:share 0.32 .
+
+# ---------------------------------------------------------------------------- §J types, releases, defects
+kb:ET_OSN9800 a optx:EquipmentType ; optx:typeName "OptiX OSN 9800" .
+kb:ET_CONTROLLER a optx:EquipmentType ; optx:typeName "Network controller" .
+kb:REL_V100R022C00 a optx:SoftwareRelease ; optx:releaseId "V100R022C00" ; optx:releaseOf kb:ET_OSN9800 .
+kb:REL_V100R022C00SPC200 a optx:SoftwareRelease ; optx:releaseId "V100R022C00SPC200" ; optx:releaseOf kb:ET_OSN9800 ;
+    optx:supersedes kb:REL_V100R022C00 .
+kb:REL_CTRL_4_2 a optx:SoftwareRelease ; optx:releaseId "4.2" ; optx:releaseOf kb:ET_CONTROLLER .
+kb:KD_0417 a dx:KnownDefect ; dx:defectId "KD-0417" ;
+    rdfs:label "Database backup task blocks after a log rotation; no alarm and no log event is raised"@en ;
+    dx:affectsRelease kb:REL_V100R022C00 ; dx:fixedIn kb:REL_V100R022C00SPC200 ; dx:showsAs kb:SW_DB_BACKUP_STALL ;
+    dx:signature "auto backup enabled; last success stale; storage healthy; dbbackupd blocked; no DB_BACKUP_FAIL event" .
+
+# ---------------------------------------------------------------------------- §K occurrence kinds and event types
+kb:OK_ALARM a optx:OccurrenceKind ; optx:kindKey "alarm" ; optx:storedIn "data lake: alarms" ;
+    optx:recordIdForm "alm-<incident>-<row>" ; optx:bindsAtGrain optx:Port ; optx:typedBy optx:AlarmType ;
+    optx:arrival "stream" ; optx:bPromotion "B1 B2 B3 B5" .
+kb:OK_PPE a optx:OccurrenceKind ; optx:kindKey "ppe" ; optx:storedIn "data lake: ppe_traces (series), ppe_anomalies" ;
+    optx:recordIdForm "ppe-<incident>-<och>-<trace>" ; optx:bindsAtGrain optx:OchTunnel ;
+    optx:arrival "on-demand" ; optx:bPromotion "series: P4; samples stay in the store" .
+kb:OK_LOG a optx:OccurrenceKind ; optx:kindKey "log-event" ; optx:storedIn "device syslog" ;
+    optx:recordIdForm "log:<ne>:<time>:<event-type>" ; optx:bindsAtGrain optx:NetworkElement ; optx:typedBy optx:LogEventType ;
+    optx:arrival "on-demand" ; optx:bPromotion "B1 B3" .
+kb:OK_CHANGE a optx:OccurrenceKind ; optx:kindKey "config-change" ; optx:storedIn "device configuration-change log" ;
+    optx:recordIdForm "chg:<ne>:<sequence>" ; optx:bindsAtGrain optx:Port ; optx:typedBy optx:LogEventType ;
+    optx:arrival "on-demand" ; optx:bPromotion "B1 B2 B5" .
+kb:OK_SESSION a optx:OccurrenceKind ; optx:kindKey "session" ; optx:storedIn "data lake: AAA sessions" ;
+    optx:recordIdForm "aaa-<incident>-<row>" ; optx:bindsAtGrain optx:NetworkElement ; optx:typedBy optx:LogEventType ;
+    optx:arrival "stream" ; optx:bPromotion "B2" .
+kb:OK_JOB a optx:OccurrenceKind ; optx:kindKey "controller-job" ; optx:storedIn "data lake: controller job summaries" ;
+    optx:recordIdForm "job-<incident>-<row>" ; optx:bindsAtGrain optx:NetworkElement ; optx:typedBy optx:LogEventType ;
+    optx:arrival "stream" ; optx:bPromotion "B2" .
+kb:OK_ACTION a optx:OccurrenceKind ; optx:kindKey "controller-action" ; optx:storedIn "controller action log" ;
+    optx:recordIdForm "act:<controller>:<row>" ; optx:bindsAtGrain optx:NetworkElement ; optx:typedBy optx:LogEventType ;
+    optx:arrival "on-demand" ; optx:bPromotion "B1 B5" .
+kb:OK_READING a optx:OccurrenceKind ; optx:kindKey "device-reading" ; optx:storedIn "case evidence (read on demand)" ;
+    optx:recordIdForm "read:<observable>:<target>@<time>" ; optx:bindsAtGrain optx:Port ;
+    optx:arrival "on-demand" ; optx:bPromotion "none: read inside the case window (C1-C3 hold)" .
+
+kb:LE_SCC_RESET a optx:LogEventType ; optx:eventTypeId "SCC_RESET" ; optx:ofKind kb:OK_LOG ;
+    optx:logPattern "SCC/4/RESET: (?P<kind>warm|cold) reset, reason=(?P<reason>\\w+)" ;
+    optx:indicates optx:ControlPlaneRestart ; dx:backgroundRatePerYear 2.0 ; dx:canCause kb:CFG_REVERT_ON_RESET .
+kb:LE_CFG_RESTORE a optx:LogEventType ; optx:eventTypeId "CFG_RESTORE" ; optx:ofKind kb:OK_LOG ;
+    optx:logPattern "CFG/5/RESTORE: configuration restored from backup db dated (?P<backup_date>\\S+), (?P<items>\\d+) items" ;
+    optx:indicates optx:ConfigurationRestored ; dx:canCause kb:CFG_REVERT_ON_RESET .
+kb:LE_OH_APPLY a optx:LogEventType ; optx:eventTypeId "OH_APPLY" ; optx:ofKind kb:OK_LOG ;
+    optx:logPattern "OTU/5/OH_APPLY: (?P<port>\\S+) tx overhead applied" ; optx:indicates optx:OverheadApplied .
+kb:LE_DB_BACKUP_FAIL a optx:LogEventType ; optx:eventTypeId "DB_BACKUP_FAIL" ; optx:ofKind kb:OK_LOG ;
+    optx:logPattern "DBMS/3/BACKUP_FAIL: (?P<why>.*)" ; optx:indicates optx:BackupFailed ; dx:backgroundRatePerYear 0.5 .
+kb:LE_DB_BACKUP_OK a optx:LogEventType ; optx:eventTypeId "DB_BACKUP_OK" ; optx:ofKind kb:OK_LOG ;
+    optx:logPattern "DBMS/6/BACKUP_OK: " ; optx:indicates optx:BackupCompleted .
+kb:LE_CONFIG_COMMIT a optx:LogEventType ; optx:eventTypeId "CONFIG_COMMIT" ; optx:ofKind kb:OK_CHANGE ;
+    optx:logPattern "Seq (?P<seq>\\d+)\\s+(?P<time>\\S+ \\S+)\\s+origin (?P<origin>.+?)\\s+resource (?P<resource>\\S+)\\s+set (?P<items>.*)" ;
+    optx:indicates optx:ConfigurationChanged ; dx:backgroundRatePerYear 6.0 .
+kb:LE_SESSION a optx:LogEventType ; optx:eventTypeId "SESSION" ; optx:ofKind kb:OK_SESSION ;
+    optx:indicates optx:OperatorSession ; dx:canCause kb:CFG_MANUAL_CHANGE .
+kb:LE_CTRL_JOB a optx:LogEventType ; optx:eventTypeId "JOB" ; optx:ofKind kb:OK_JOB ;
+    optx:indicates optx:ControllerActivity ; dx:canCause kb:CTRL_MISPROVISION .
+kb:LE_CTRL_EDIT a optx:LogEventType ; optx:eventTypeId "EDIT_CONFIG" ; optx:ofKind kb:OK_ACTION ;
+    optx:indicates optx:ConfigurationChanged ; dx:backgroundRatePerYear 6.0 .
+
+# ---------------------------------------------------------------------------- §L observables, methods, checks
+kb:OBS_RELEASE a dx:Observable ; dx:obsId "software-release" ; dx:yieldsKind kb:OK_READING ; dx:acquiredBy kb:M_VERSION_CLI .
+kb:OBS_OTU_OVERHEAD a dx:Observable ; dx:obsId "otu-overhead" ; dx:yieldsKind kb:OK_READING ; dx:acquiredBy kb:M_OH_CLI ;
+    rdfs:label "Expected, received and transmitted trail trace and payload type of an OTU port"@en .
+kb:OBS_CONFIG_CHANGES a dx:Observable ; dx:obsId "config-change-events" ; dx:yieldsKind kb:OK_CHANGE ; dx:acquiredBy kb:M_CHGLOG_CLI ;
+    rdfs:label "Configuration-change records of a resource over a window"@en .
+kb:OBS_CTRL_ACTIONS a dx:Observable ; dx:obsId "controller-actions" ; dx:yieldsKind kb:OK_ACTION ; dx:acquiredBy kb:M_CTRL_API ;
+    rdfs:label "What the controller did to an element over a window"@en .
+kb:OBS_RESTART_EVENTS a dx:Observable ; dx:obsId "restart-events" ; dx:yieldsKind kb:OK_LOG ; dx:acquiredBy kb:M_SYSLOG_CLI ;
+    rdfs:label "Control-plane restart and configuration-restore events of an element over a window"@en .
+kb:OBS_DB_BACKUP a dx:Observable ; dx:obsId "db-backup-health" ; dx:yieldsKind kb:OK_READING ; dx:acquiredBy kb:M_DBBK_CLI ;
+    rdfs:label "Health of the configuration-database backup of an element"@en .
+kb:OBS_DEFECT_POPULATION a dx:Observable ; dx:obsId "defect-population" ; dx:yieldsKind kb:OK_READING ; dx:acquiredBy kb:M_POP ;
+    rdfs:label "Where else, by release, a defect signature is present"@en .
+kb:OBS_CONFIG_DRIFT a dx:Observable ; dx:obsId "config-drift" ; dx:yieldsKind kb:OK_READING ; dx:acquiredBy kb:M_CFGCMP_CLI ;
+    rdfs:label "Running configuration of an element against the intent"@en .
+
+kb:M_VERSION_CLI a dx:AcquisitionMethod ; dx:methodId "M-VERSION-CLI" ; dx:protocol "ssh" ; dx:appliesToType kb:ET_OSN9800 ;
+    dx:validFromRelease kb:REL_V100R022C00 ; dx:minutes 0 ; dx:stateChanging false ; dx:needsApproval false ; dx:serviceRisk "none" ;
+    dx:script "methods/m_version_cli.yaml" ; dx:scriptVersion "1" .
+kb:M_OH_CLI a dx:AcquisitionMethod ; dx:methodId "M-OH-CLI" ; dx:protocol "ssh" ; dx:appliesToType kb:ET_OSN9800 ;
+    dx:validFromRelease kb:REL_V100R022C00 ; dx:minutes 1 ; dx:stateChanging false ; dx:needsApproval false ; dx:serviceRisk "none" ;
+    dx:script "methods/m_oh_cli.yaml" ; dx:scriptVersion "1" .
+kb:M_CHGLOG_CLI a dx:AcquisitionMethod ; dx:methodId "M-CHGLOG-CLI" ; dx:protocol "ssh" ; dx:appliesToType kb:ET_OSN9800 ;
+    dx:validFromRelease kb:REL_V100R022C00 ; dx:minutes 1 ; dx:stateChanging false ; dx:needsApproval false ; dx:serviceRisk "none" ;
+    dx:script "methods/m_chglog_cli.yaml" ; dx:scriptVersion "1" ; dx:produces kb:LE_CONFIG_COMMIT .
+kb:M_SYSLOG_CLI a dx:AcquisitionMethod ; dx:methodId "M-SYSLOG-CLI" ; dx:protocol "ssh" ; dx:appliesToType kb:ET_OSN9800 ;
+    dx:validFromRelease kb:REL_V100R022C00 ; dx:minutes 1 ; dx:stateChanging false ; dx:needsApproval false ; dx:serviceRisk "none" ;
+    dx:script "methods/m_syslog_cli.yaml" ; dx:scriptVersion "1" ;
+    dx:produces kb:LE_SCC_RESET , kb:LE_CFG_RESTORE , kb:LE_OH_APPLY .
+kb:M_CTRL_API a dx:AcquisitionMethod ; dx:methodId "M-CTRL-API" ; dx:protocol "https" ; dx:appliesToType kb:ET_CONTROLLER ;
+    dx:validFromRelease kb:REL_CTRL_4_2 ; dx:minutes 1 ; dx:stateChanging false ; dx:needsApproval false ; dx:serviceRisk "none" ;
+    dx:script "methods/m_ctrl_api.yaml" ; dx:scriptVersion "1" ; dx:produces kb:LE_CTRL_EDIT .
+kb:M_DBBK_CLI a dx:AcquisitionMethod ; dx:methodId "M-DBBK-CLI" ; dx:protocol "ssh" ; dx:appliesToType kb:ET_OSN9800 ;
+    dx:validFromRelease kb:REL_V100R022C00 ; dx:minutes 2 ; dx:stateChanging false ; dx:needsApproval false ; dx:serviceRisk "none" ;
+    dx:script "methods/m_dbbk_cli.yaml" ; dx:scriptVersion "1" ; dx:produces kb:LE_DB_BACKUP_FAIL ;
+    rdfs:comment "Branching: its steps are entities, generated into the graph from the script (one source of truth)."@en .
+kb:M_POP a dx:AcquisitionMethod ; dx:methodId "M-POP" ; dx:protocol "ssh" ; dx:appliesToType kb:ET_OSN9800 ;
+    dx:validFromRelease kb:REL_V100R022C00 ; dx:minutes 3 ; dx:stateChanging false ; dx:needsApproval false ; dx:serviceRisk "none" ;
+    dx:script "methods/m_pop.yaml" ; dx:scriptVersion "1" .
+kb:M_CFGCMP_CLI a dx:AcquisitionMethod ; dx:methodId "M-CFGCMP-CLI" ; dx:protocol "ssh" ; dx:appliesToType kb:ET_OSN9800 ;
+    dx:validFromRelease kb:REL_V100R022C00 ; dx:minutes 2 ; dx:stateChanging false ; dx:needsApproval false ; dx:serviceRisk "none" ;
+    dx:script "methods/m_cfgcmp_cli.yaml" ; dx:scriptVersion "1" .
+
+kb:CHK_OH_READ a dx:Check ; dx:checkId "CHK_OH_READ" ; dx:minutes 1 ; dx:remote true ; dx:serviceInterrupting false ;
+    dx:targetClass optx:Port ; dx:tau 1.0 ; dx:answersWith "acq" ; dx:observes kb:OBS_OTU_OVERHEAD ; dx:termKind "state" ;
+    dx:answerClasses "tx-wrong expect-wrong other-trail unstable match tx-differs tx-as-intended" ;
+    rdfs:comment "Reads the overhead at an OTU port twice and compares it with the intent. Supersedes CHK_TRAIL_TRACE_AUDIT, which only re-polled alarms."@en .
+kb:CHK_CHANGE_LOG a dx:Check ; dx:checkId "CHK_CHANGE_LOG" ; dx:minutes 1 ; dx:remote true ; dx:serviceInterrupting false ;
+    dx:targetClass optx:Port ; dx:tau 1.0 ; dx:answersWith "acq" ; dx:observes kb:OBS_CONFIG_CHANGES ; dx:termKind "occurrence" ;
+    dx:answerClasses "user controller none" ; dx:absentClass "none" ; dx:backgroundRatePerYear 6.0 ; dx:searchWindowS 900 ;
+    dx:completeWhen "contiguous" ;
+    rdfs:comment "Who or what changed this resource in the change window before onset?"@en .
+kb:CHK_CTRL_ACTION_LOG a dx:Check ; dx:checkId "CHK_CTRL_ACTION_LOG" ; dx:minutes 1 ; dx:remote true ; dx:serviceInterrupting false ;
+    dx:targetClass optx:NetworkElement ; dx:tau 1.0 ; dx:answersWith "acq" ; dx:observes kb:OBS_CTRL_ACTIONS ; dx:termKind "occurrence" ;
+    dx:answerClasses "edit none" ; dx:absentClass "none" ; dx:backgroundRatePerYear 6.0 ; dx:searchWindowS 900 ;
+    rdfs:comment "Did the controller change this element in the change window, and from what request?"@en .
+kb:CHK_SYSLOG_SEARCH a dx:Check ; dx:checkId "CHK_SYSLOG_SEARCH" ; dx:minutes 1 ; dx:remote true ; dx:serviceInterrupting false ;
+    dx:targetClass optx:NetworkElement ; dx:tau 1.0 ; dx:answersWith "acq" ; dx:observes kb:OBS_RESTART_EVENTS ; dx:termKind "occurrence" ;
+    dx:answerClasses "reset+restore reset-only none" ; dx:absentClass "none" ; dx:backgroundRatePerYear 2.0 ; dx:searchWindowS 900 ;
+    rdfs:comment "Did the element restart and restore its configuration in the change window?"@en .
+kb:CHK_DB_BACKUP_STATUS a dx:Check ; dx:checkId "CHK_DB_BACKUP_STATUS" ; dx:minutes 2 ; dx:remote true ; dx:serviceInterrupting false ;
+    dx:targetClass optx:NetworkElement ; dx:tau 1.0 ; dx:answersWith "acq" ; dx:observes kb:OBS_DB_BACKUP ; dx:termKind "state" ;
+    dx:answerClasses "disabled storage-fault stalled-silent failing-logged healthy" ;
+    rdfs:comment "Why is the newest configuration backup stale? A branching method of up to three steps."@en .
+kb:CHK_POPULATION a dx:Check ; dx:checkId "CHK_POPULATION" ; dx:minutes 3 ; dx:remote true ; dx:serviceInterrupting false ;
+    dx:targetClass optx:NetworkElement ; dx:tau 0.7 ; dx:answersWith "acq" ; dx:observes kb:OBS_DEFECT_POPULATION ; dx:termKind "population" ;
+    dx:answerClasses "same-release-only this-element-only" ;
+    rdfs:comment "Is the same signature present on other elements of the release, and absent outside it?"@en .
+kb:CHK_CONFIG_COMPARE a dx:Check ; dx:checkId "CHK_CONFIG_COMPARE" ; dx:minutes 2 ; dx:remote true ; dx:serviceInterrupting false ;
+    dx:targetClass optx:NetworkElement ; dx:tau 1.0 ; dx:answersWith "acq" ; dx:observes kb:OBS_CONFIG_DRIFT ; dx:termKind "scope" ;
+    dx:answerClasses "after-backup-only other-drift no-drift" ;
+    rdfs:comment "Verification and repair scope: which items differ from the intent, and since when?"@en .
+
+# ---------------------------------------------------------------------------- §M completeness of occurrence sources
+[] a dx:CompletenessDeclaration ; dx:aboutSource kb:OK_CHANGE ; dx:complete true ;
+   rdfs:comment "The change log records every configuration change and survives a restart. Complete over a window when its sequence numbers are contiguous."@en .
+[] a dx:CompletenessDeclaration ; dx:aboutSource kb:OK_LOG ; dx:complete true ;
+   rdfs:comment "Restart and restore events are always logged."@en .
+[] a dx:CompletenessDeclaration ; dx:aboutSource kb:OK_ACTION ; dx:complete true .
+[] a dx:CompletenessDeclaration ; dx:aboutSource kb:OK_SESSION ; dx:complete false ;
+   rdfs:comment "Console sessions may bypass AAA: no session record is not evidence of no session."@en .

@@ -99,3 +99,13 @@ Settings are loaded with this precedence (highest first):
 | `FMA_YANG_DIR`, `FMA_INCIDENTS_DB` | Topology and live incidents database |
 | `DIAG_LIVE_LLM=1` | Enable the live LLM pytest marks |
 | `DIAG__...` | Nested YAML override (for example `DIAG__AGENT__LEDGER__COMMIT_P=0.85`) |
+
+## 8.6 Keys added for non-physical faults
+
+| Key | Default | Meaning |
+|---|---|---|
+| `agent.advisor.max_refines` | 4 | Refinement passes allowed in one diagnosis |
+| `agent.refine_line_weights` | all 1.0 | Weights of the refinement lines: `cause_walk`, `change_correlation`, `intent_state`, `release_defect`, `llm` |
+| `memory.semantic.kb_release` | `kb-2026.12.0` | Rebuild with `kb build --force` after changing it |
+
+Scenario keys: `unreachable: [NE, …]` and `device_access: false` (guide 10). `serve --no-ui` leaves the GUI unmounted.

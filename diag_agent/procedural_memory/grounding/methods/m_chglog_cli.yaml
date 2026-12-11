@@ -1,0 +1,9 @@
+# Change records of one resource over the change window, then the last record
+# on that resource for context.  The device prints its sequence range, which
+# is what makes an empty answer count: the log is complete if contiguous.
+id: M-CHGLOG-CLI
+observable: config-change-events
+steps:
+  - { id: c1, run: "display config-change-log resource {target} from {t_from} to {t_to}", parse: change_log }
+  - { id: c2, run: "display config-change-log resource {target} last 1", parse: change_log }
+classify: change_log

@@ -92,6 +92,78 @@ module diag-agent-incident-ext {
       "Trail-trace or payload-type mismatch (CONFIG_MISMATCH).";
   }
 
+  identity overhead-transmit-mismatch {
+    base configuration-mismatch;
+    description
+      "A port transmits a trail trace or payload type other than the
+       intended one (OH_TX_WRONG).";
+  }
+
+  identity overhead-expected-mismatch {
+    base configuration-mismatch;
+    description
+      "A port expects a trail trace or payload type other than the
+       intended one (OH_EXPECT_MISSET).";
+  }
+
+  identity misconnection {
+    base inc:service-misconfiguration;
+    description
+      "Another trail's signal is connected to a transmit port
+       (MISCONNECTION).";
+  }
+
+  identity manual-configuration-change {
+    base inc:service-misconfiguration;
+    description
+      "A configuration item was changed by an operator session
+       (CFG_MANUAL_CHANGE).";
+  }
+
+  identity controller-misprovisioning {
+    base inc:service-misconfiguration;
+    description
+      "A management system pushed a wrong configuration
+       (CTRL_MISPROVISION).";
+  }
+
+  identity board-unprovisioned {
+    base inc:service-misconfiguration;
+    description
+      "A board was replaced by an unprovisioned spare
+       (BOARD_REPLACED_UNPROVISIONED).";
+  }
+
+  identity backup-disabled {
+    base inc:service-misconfiguration;
+    description
+      "The automatic configuration backup was disabled
+       (AUTO_BACKUP_DISABLED).";
+  }
+
+  identity software-defect {
+    base inc:service-misconfiguration;
+    description
+      "A defect of the element's software changed or lost
+       configuration (CFG_REVERT_ON_RESET, SW_DB_BACKUP_STALL).
+       The base is service-misconfiguration because the incident
+       model has no cause name for software; the incident category
+       is device-software.";
+  }
+
+  identity storage-fault {
+    base inc:hardware-failure;
+    description
+      "The control board's storage is failing (SCC_FLASH_FAULT).";
+  }
+
+  identity overhead-processing-fault {
+    base inc:interface-hardware-failure;
+    description
+      "The overhead processing of a receiving port is faulty
+       (OTU_RX_OH_FAULT).";
+  }
+
   identity amplifier-failure {
     base inc:hardware-failure;
     description
@@ -127,6 +199,23 @@ module diag-agent-incident-ext {
        on the longitudinal power profile of an optical channel.  The
        metric case of event-type-info carries the resource (the OCh),
        the metric name (e.g. 'ppe-step-db') and the observed value.";
+  }
+
+  identity config-read {
+    base inc:notif;
+    description
+      "A read of device configuration or state made by the Incident
+       Server during diagnosis.  The event-id is the identity of the
+       reading: read:<observable>:<resource>@<time>.";
+  }
+
+  identity log-event {
+    base inc:notif;
+    description
+      "A typed log event, configuration-change record or controller
+       action found during diagnosis.  The event-id is the record's
+       identity in its own store, e.g. log:<ne>:<time>:<event-type>
+       or chg:<ne>:<sequence>.";
   }
 
   /* ------------------------------------------------------------------
@@ -172,6 +261,12 @@ module diag-agent-incident-ext {
   typedef decision {
     type enumeration {
       enum in-progress;
+      enum refining {
+        description
+          "A cause is established but it is not a root cause (it is a
+           manifestation or a mechanism).  It is reported as the
+           probable cause while the diagnosis continues.";
+      }
       enum committed;
       enum set-reported;
       enum probably-not-considered {

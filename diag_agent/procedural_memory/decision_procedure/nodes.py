@@ -15,12 +15,14 @@ from typing import Any, Callable
 
 from ...environment.substrate.clock import iso_at, parse_iso, seconds_between
 from ...working_memory.tree import TreeBuilder, root_id
+from ..reasoning import acq as A
 from ..reasoning import ledger as L
 from ..reasoning import terms as T
 from ..reasoning.advisor import Advisor, mutual_information
 from ..reasoning.evaluation import Evaluator
 from ..reasoning.framer import build_frame, resource_of
-from ..reasoning.lines import analogy, correlation, llm_proposer, pooling, walk
+from ..reasoning.lines import analogy, correlation, llm_proposer, llm_refiner, pooling, walk
+from ..reasoning.lines import refine as R
 from ..reasoning.lines.analogy import conclusion_relations
 from ..reasoning.narrator import narrate as run_narrator
 from ..reasoning.narrator import orchestrate, position_text, raise_detail
@@ -47,6 +49,8 @@ class Deps:
     publish_incident_graph: bool = True
     writer: Callable[[dict], None] | None = None
     evaluator: Evaluator | None = None
+    binder: Any = None                 # the occurrence binder (Option C); None = read the substrate directly
+    devices: Any = None                # device and management-system access; None = no acquisition
 
     def __post_init__(self):
         if self.evaluator is None:
@@ -59,7 +63,7 @@ class Deps:
 def gather(state: dict) -> dict[str, Any]:
     alarms: dict[str, dict] = {}
     ppe_read: dict[str, dict | None] = {}
-    audits, field_obs, done = [], [], []
+    audits, field_obs, done, acq_obs = [], [], [], []
     for o in state.get("obs_log", []):
         k = o["kind"]
         if k == "alarm":
@@ -74,8 +78,33 @@ def gather(state: dict) -> dict[str, Any]:
             done.append(f"{o['check_id']}({o['target']})")
             if o.get("field"):
                 field_obs.append(o)
+            if o.get("acq"):
+                acq_obs.append(o)
     al = sorted(alarms.values(), key=lambda a: (a["t_obs"], a["row"]))
-    return {"alarms": al, "ppe_read": ppe_read, "audits": audits, "field_obs": field_obs, "done": done}
+    return {"alarms": al, "ppe_read": ppe_read, "audits": audits, "field_obs": field_obs, "done": done,
+            "acq_obs": acq_obs}
+
+
+def case_facts(acq_obs: list[dict]) -> dict:
+    """Facts read earlier in the case that a later method needs (e.g. the backup date, the releases)."""
+    facts: dict[str, Any] = {"releases": {}}
+    for o in acq_obs:
+        facts["releases"].update((o.get("facts") or {}).get("releases", {}))
+        for k in ("backup_date", "reset_time"):
+            v = (o["answer"].get("attrs") or {}).get(k)
+            if v:
+                facts[k] = v
+    return facts
+
+
+def evidence_lines(acq_obs: list[dict], context: list[dict]) -> list[str]:
+    """Parsed evidence in words (for the LLM refiner and the narration): never raw device output."""
+    out = [f"{o['check_id']}({o['target']}): {o['answer']['class']} — {o['answer']['detail']}" for o in acq_obs]
+    for c in context:
+        a = c.get("attrs") or {}
+        what = f"session of {a.get('user')}" if c["type"] == "SESSION" else f"controller {a.get('kind')} {a.get('job')}"
+        out.append(f"{what} on {c['entity']} at {c['t_s']:+.0f} s relative to the incident base time")
+    return out
 
 
 def _emit(deps: Deps, state: dict, nodes: list[dict]) -> None:
@@ -87,9 +116,11 @@ def _emit(deps: Deps, state: dict, nodes: list[dict]) -> None:
 
 
 def _tip(tree: list[dict]) -> str | None:
+    """Where the decision view grows: the last answer taken, or the last refinement decision."""
     tip = root_id(tree)
     for n in tree:
-        if n["kind"] == "answer" and n.get("taken"):
+        if (n["kind"] == "answer" and n.get("taken")) or \
+                (n["kind"] == "decision" and n["detail"].get("decision") == "refine"):
             tip = n["id"]
     return tip
 
@@ -271,16 +302,41 @@ def make_view(deps: Deps, state: dict, *, decision: str | None = None) -> dict:
                 "category": m["category"], "cause_name": m["cause_name"], "cause_name_ext": m["cause_name_ext"],
                 "node_ref": node, "network_ref": net}
 
+    def chain_member(c: dict) -> dict:
+        m = sem.mode(c["mode"])
+        node, net = _node_ref(sem, c["location"])
+        return {"hid": c["hid"], "mode": c["mode"], "location": c["location"], "p": c["p"], "grade": c["grade"],
+                "category": m["category"], "cause_name": m["cause_name"], "cause_name_ext": m["cause_name_ext"],
+                "node_ref": node, "network_ref": net,
+                "detail": f"{c['grade']}. {m['label']} ({c['mode']} at {c['location']}); P = {_fmt_p(c['p'])}.",
+                "resource_detail": c.get("evidence")}
+
+    chain = [c for c in (state.get("chain") or []) if sem.mode(c["mode"])["refinement_only"]]
     view.pop("leader", None)
     view.pop("set", None)
+    view.pop("chain", None)
     view["sources"], view["probable_events"] = [], []
-    if ranked and dec == "committed":
+    view["acq_events"] = acq_events(g["acq_obs"])
+    if chain and dec == "refining":
+        view["leader"] = chain_member(chain[-1])
+        view["chain"] = [chain_member(c) for c in chain[:-1]]
+        view["sources"] = _sources(sem, chain[-1]["location"])
+        view["probable_events"] = [("acq", e["event_id"]) for e in view["acq_events"]][:16]
+    elif ranked and dec == "committed":
         lead = member(ranked[0])
         ru = ranked[1] if len(ranked) > 1 else None
         lead["detail"] = (f"{lead['mode']} at {lead['location']}; P = {_fmt_p(lead['p'])}"
                           + (f"; runner-up {hyps[ru]['mode']} at {hyps[ru]['location']}, P = {_fmt_p(post[ru])}" if ru else "")
                           + ".")
         fit = leader_fit(sem, deps, state, ranked[0])
+        if hyps[ranked[0]].get("lineage") or chain:
+            lead["grade"] = sem.mode(lead["mode"])["grade"]
+            lead["detail"] = f"{lead['grade']}. {sem.mode(lead['mode'])['label']}; " + lead["detail"]
+            view["chain"] = [chain_member(c) for c in chain if c["hid"] != ranked[0]]
+            lead["resource_detail"] = own_evidence(sem, hyps[ranked[0]], g["acq_obs"])
+            defect = next((x for x in sem.known_defects() if lead["mode"] in x["shows_as"]), None)
+            if defect:
+                lead["detail"] += f" Known defect {defect['id']}: {defect['label']}; fixed in {', '.join(defect['fixed_in'])}."
         if fit:
             lead["resource_detail"] = (f"{'Break' if fit['kind'] == 'step' else 'Added loss'} {fit['position_km']:.1f} +/- "
                                        f"{fit['tol_km']:.1f} km from {fit['from_ne']} on a {fit['span_length_km']:.0f} km "
@@ -297,7 +353,8 @@ def make_view(deps: Deps, state: dict, *, decision: str | None = None) -> dict:
             elif s["condition"] not in ("ServiceDown", "ServiceDegraded"):
                 first = sorted(s["matched_by"])[:3]
                 pe += [("alarm", e) for e in first]
-        view["probable_events"] = pe[:16]
+        pe += [("acq", e["event_id"]) for e in view["acq_events"]]
+        view["probable_events"] = pe[:24]
     elif ranked and dec in ("set-reported", "probably-not-considered", "limit-reached"):
         acc, members = 0.0, []
         for h in ranked:
@@ -312,6 +369,32 @@ def make_view(deps: Deps, state: dict, *, decision: str | None = None) -> dict:
     return view
 
 
+def own_evidence(sem, hyp: dict, acq_obs: list[dict]) -> str | None:
+    """The answers of the checks this hypothesis itself predicted (not those of its ancestors)."""
+    want = {(e["check"], e["target"]) for e in A.expectations(sem, hyp)}
+    txt = "; ".join(f"{o['check_id']}: {o['answer']['detail']}" for o in acq_obs
+                    if (o["check_id"], o["target"]) in want and o["answer"]["class"] not in ("unavailable", "refused"))
+    return txt[:600] or None
+
+
+def acq_events(acq_obs: list[dict]) -> list[dict]:
+    """Device reads and the occurrences they found, as incident events (cited by their store identity)."""
+    out, seen = [], set()
+    for o in acq_obs:
+        if o["answer"]["class"] in ("unavailable", "refused"):
+            continue
+        for occ in o.get("occurrences", []):
+            if occ["occ_id"] in seen:
+                continue
+            seen.add(occ["occ_id"])
+            reading = occ["occ_kind"] == "device-reading"
+            out.append({"event_id": occ["occ_id"], "kind": "config-read" if reading else "log-event",
+                        "resource": occ["entity"], "name": occ["type"], "time": occ["t_event"],
+                        "text": (f"{o['check_id']}: {o['answer']['class']}" if reading else
+                                 f"{occ['type']} at {occ['t_event']}")})
+    return out
+
+
 # ====================================================================== nodes
 class Nodes:
     def __init__(self, deps: Deps):
@@ -324,14 +407,15 @@ class Nodes:
         clock = float(state.get("clock") or 0.0)
         seen = {o["event_id"] for o in state.get("obs_log", []) if o["kind"] == "alarm"}
         seen_tr = {o["trace"]["trace_id"] for o in state.get("obs_log", []) if o["kind"] == "ppe" and o.get("trace")}
+        src = d.binder or d.substrate
         if state.get("frame") is None and not seen:
-            t_first = d.substrate.first_alarm_time()
+            t_first = src.first_alarm_time()
             if t_first is None:
                 return {"clock": clock, "obs_log": []}
             clock = max(clock, t_first + float(d.cfg["frame"]["hold_s"]))
-        new = [dict(a, kind="alarm") for a in d.substrate.alarms_until(clock) if a["event_id"] not in seen]
+        new = [dict(a, kind="alarm") for a in src.alarms_until(clock) if a["event_id"] not in seen]
         if d.ppe_access == "streamed":
-            for tr in d.substrate.ppe_traces_until(clock):
+            for tr in src.ppe_traces_until(clock):
                 if tr["trace_id"] not in seen_tr:
                     new.append({"kind": "ppe", "och": tr["och"], "trace": tr, "t": tr["t_obs"], "via": "stream"})
         out: dict[str, Any] = {"clock": clock, "obs_log": new}
@@ -359,8 +443,17 @@ class Nodes:
                parent=root, detail={"onset": fr["onset"], "items": [_item_txt(it) for it in fr["items"]],
                                     "services": fr["services"], "shared": fr["shared"],
                                     "quiet": fr["quiet"][:30], "role_form": fr["role_form"], "name": fr["name"]})
+        context = []
+        if d.binder is not None:
+            window = max((c["window_s"] for c in d.sem.checks().values() if c["term_kind"] == "occurrence"), default=900)
+            context = d.binder.context(state["clock"], window_s=window, onset_s=fr["onset"][1], scope_nes=fr["scope_nes"])
+            if context:
+                fnode = tb.new[-1]
+                fnode["detail"]["context"] = [{"occ_id": c["occ_id"], "type": c["type"], "entity": c["entity"],
+                                               "t_s": c["t_s"], "attrs": c["attrs"]} for c in context]
+                fnode["label"] += f" · {len(context)} occurrence(s) in the change window"
         _emit(d, state, tb.new)
-        return {"frame": fr, "tree": tb.new, "cycle": 0, "mode": "diagnose", "pass_no": 0}
+        return {"frame": fr, "tree": tb.new, "cycle": 0, "mode": "diagnose", "pass_no": 0, "context": context}
 
     def raise_incident(self, state: dict) -> dict:
         d = self.d
@@ -485,7 +578,9 @@ class Nodes:
         windows, preds = {}, {}
         counts = {}
         for hid, h in (state.get("hypotheses") or {}).items():
-            ev = d.evaluator.evaluate(hid, h["mode"], h["location"], ctx)
+            # a refined hypothesis is judged on the alarms exactly as the hypothesis it refines
+            e_mode, e_loc = h.get("eval_as") or (h["mode"], h["location"])
+            ev = d.evaluator.evaluate(hid, e_mode, e_loc, ctx)
             windows[hid] = {"states": ev["states"], "explained": ev["explained"],
                             "keyword_resources": ev["keyword_resources"], "dead": ev["dead"]}
             preds[hid] = ev["preds"]
@@ -531,6 +626,7 @@ class Nodes:
             terms.append({"name": "T_gc_ppe", "tau": T.GC_TAU, "values": gc_ppe, "nota": "neutral",
                           "rules": {h: rules[h]["gc_ppe_rules"] for h in hyps}})
         terms += T.check_terms(d.sem, hyps, g["field_obs"])
+        terms += A.acq_terms(d.sem, hyps, g["acq_obs"])
         syn = L.synthesize(prior, terms, clip_nats=d.cfg["ledger"]["clip_nats"])
         n_checks = sum(1 for o in state.get("obs_log", []) if o["kind"] == "check" and o["check_id"] != "CHK_WAIT")
         hist = list((state.get("ledger") or {}).get("history", []))
@@ -611,7 +707,7 @@ class Nodes:
         evidence = {h: dict(led["evidence"][h], states=win[h]["states"]) for h in hyps}
         actx = {"hyps": hyps, "evidence": {h: dict(evidence[h], preds=state["predictions"][h]) for h in hyps},
                 "clock": state["clock"], "budget": state.get("budget") or {}, "done": g["done"],
-                "leader": led.get("leader")}
+                "leader": led.get("leader"), "acq_available": self._acq_available()}
         confirm = self.advisor.confirm_check(actx, led["leader"]) if led.get("leader") else None
         decision, info = L.decide(led, evidence, d.cfg, state.get("budget") or {}, led.get("history", []),
                                   pass_no=state.get("pass_no", 0), confirm_check=confirm)
@@ -638,13 +734,31 @@ class Nodes:
                 out["mode"] = mode
                 if decision == "commit":
                     decision = "continue" if confirm else decision
+        if state.get("refine_no", 0) > 0 and decision == "regenerate":
+            decision = "continue"                    # a refined case deepens; it does not widen again
+        if decision == "commit" and mode != "verify" and self._can_refine(state, hyps[led["leader"]]):
+            lead = led["leader"]
+            h = hyps[lead]
+            grade = d.sem.mode(h["mode"])["grade"]
+            decision = "refine"
+            info["refine"] = {"hid": lead, "mode": h["mode"], "location": h["location"], "grade": grade}
+            k = state.get("refine_no", 0) + 1
+            tb.add("decision", f"↻ REFINE {k}/{d.cfg['advisor'].get('max_refines', 4)}: {h['mode']} @ {h['location']}  "
+                               f"P = {_fmt_p(info['p'])} is a {grade.lower()}, not a root cause — what lies behind it?",
+                   parent=tip, posterior={lead: round(info["p"], 6)},
+                   detail={"decision": "refine", "tests": info["tests"], "leader": lead, "grade": grade,
+                           "mode": h["mode"], "location": h["location"], "refine_no": k})
         if decision == "commit":
             lead = led["leader"]
             h = hyps[lead]
             fit = leader_fit(d.sem, d, state, lead)
             info["committed"] = {"hid": lead, "key": h["key"], "mode": h["mode"], "location": h["location"],
-                                 "p": info["p"], "nota": info["nota"], "t": state["clock"], "fit": fit}
+                                 "p": info["p"], "nota": info["nota"], "t": state["clock"], "fit": fit,
+                                 "grade": d.sem.mode(h["mode"])["grade"], "about": h.get("about"),
+                                 "residual": bool(h.get("residual"))}
             tb.add("decision", f"◆ COMMIT {h['mode']} @ {h['location']}"
+                               + (" (cause not determined)" if h.get("undetermined") else
+                                  " (cause not documented)" if h.get("residual") else "")
                                + (f", {fit['position_km']:.1f} ± {fit['tol_km']:.1f} km" if fit and fit.get("position_km")
                                   is not None else "")
                                + f"   P = {_fmt_p(info['p'])}  NOTA = {_fmt_p(info['nota'])}",
@@ -666,7 +780,125 @@ class Nodes:
 
     def route_decision(self, state: dict) -> str:
         return {"commit": "narrate", "continue": "plan", "regenerate": "widen", "idk": "narrate", "limit": "narrate",
-                "verified": "update_incident"}[state["decision"]]
+                "verified": "update_incident", "refine": "refine"}[state["decision"]]
+
+    # ---------------------------------------------------------------- refinement (doc 09 §7)
+    def _acq_available(self):
+        disp = self.d.dispatcher
+        if disp is None or not hasattr(disp, "acq_available") or self.d.devices is None or not self.d.devices.available():
+            return None
+        return disp.acq_available
+
+    def _can_refine(self, state: dict, h: dict) -> bool:
+        """The leader holds the commit rule but is not a root cause, and its documented causes can be told apart."""
+        d = self.d
+        m = d.sem.mode(h["mode"])
+        can = self._acq_available()
+        if m["grade"] == "Root" or h.get("residual") or can is None or not d.sem.cause_links(h["mode"]):
+            return False
+        if (state.get("budget") or {}).get("refines", 0) >= d.cfg["advisor"].get("max_refines", 4):
+            return False
+        cw = R.cause_walk(d.sem, d.evaluator, _ctx(d, state), h)
+        if cw["status"] != "ok":
+            return False
+        done = set(gather(state)["done"])
+        for ch in cw["hyps"].values():
+            for e in A.expectations(d.sem, ch):
+                if f"{e['check']}({e['target']})" not in done and can(e["check"], e["target"]):
+                    return True
+        return False
+
+    def refine(self, state: dict) -> dict:
+        """Return to generation, deeper: propose the documented causes behind the leader and split its mass."""
+        d = self.d
+        led = dict(state["ledger"])
+        hyps = dict(state["hypotheses"])
+        lead = led["leader"]
+        parent = hyps[lead]
+        pm = d.sem.mode(parent["mode"])
+        g = gather(state)
+        ctx = _ctx(d, state)
+        k = state.get("refine_no", 0) + 1
+        facts = case_facts(g["acq_obs"])
+        res = {"cause_walk": R.cause_walk(d.sem, d.evaluator, ctx, parent)}
+        children = res["cause_walk"]["hyps"]
+        res["change_correlation"] = R.change_correlation(d.sem, children, state.get("context") or [],
+                                                         state["frame"]["onset"][1])
+        res["intent_state"] = R.intent_state(d.sem, children, g["acq_obs"])
+        res["release_defect"] = R.release_defect(d.sem, children, facts["releases"])
+        if "llm" in d.cfg["lines"]:
+            res["llm"] = llm_refiner.run(d.sem, d.llm, parent, children,
+                                         evidence_lines(g["acq_obs"], state.get("context") or []))
+        pl = R.pool(res, d.cfg.get("refine_line_weights", {}), complete=pm["refinement_complete"])
+        budget = dict(state.get("budget") or {})
+        budget["refines"] = budget.get("refines", 0) + 1
+        prior = dict(led["prior"])
+        pp = prior[lead]
+        next_n = max([int(h[1:]) for h in hyps] + [0]) + 1
+        tb = TreeBuilder(state.get("tree", []), state.get("cycle", 0), state["clock"])
+        dnode = next(n for n in reversed(state["tree"]) if n["kind"] == "decision"
+                     and n["detail"].get("decision") == "refine")
+        for line, r in res.items():
+            det = r.get("detail") or {}
+            if line == "llm" and det.get("usage"):
+                budget["llm_calls"] = budget.get("llm_calls", 0) + det.get("llm_calls", 0)
+                budget["tokens"] = budget.get("tokens", 0) + det["usage"]["input"] + det["usage"]["output"]
+            txt = " · ".join(f"{key} {v:.3f}" for key, v in sorted(r["dist"].items(), key=lambda x: -x[1])[:6])
+            gid = tb.add("generate", f"generate[{line}] refine {k}: " + (txt + f" · residual {r['residual']:.3f}"
+                                                                      if r["status"] == "ok" else f"abstain ({det.get('reason', '')})"),
+                         parent=dnode["id"], detail={"line": line, "status": r["status"], "dist": r["dist"],
+                                                     "residual": r["residual"], "detail": _trim(det), "pass": f"refine {k}",
+                                                     "anchor": parent["id"], "walk": det.get("walk", [])})
+            for pr in r.get("pruned", [])[:8]:
+                tb.add("pruned", f"pruned {pr['key']}: {pr['reason']}", parent=gid, taken=False, detail=pr)
+        new_ids = []
+        for key in sorted(pl["split"], key=lambda x: (-pl["split"][x], x)):
+            c = children[key]
+            hid = f"H{next_n}"
+            next_n += 1
+            hyps[hid] = {"id": hid, "key": key, "mode": c["mode"], "location": c["location"], "about": c["about"],
+                         "lineage": c["lineage"], "parent": lead, "link": c["link"],
+                         "eval_as": list(parent.get("eval_as") or (parent["mode"], parent["location"])),
+                         "lines": pl["lines"][key], "provenance": c["provenance"], "pass_no": state.get("pass_no", 0),
+                         "refine_no": k}
+            prior[hid] = pp * pl["split"][key]
+            new_ids.append(hid)
+            tb.add("hypothesis", f"{_hyp_label(hyps[hid])} share {pl['split'][key]:.4f} of {lead}", parent=dnode["id"],
+                   mass=pl["split"][key], detail={"lines": pl["lines"][key], "provenance": c["provenance"],
+                                                  "grade": d.sem.mode(c["mode"])["grade"],
+                                                  "walk": c["provenance"]["cause_walk"]["path"]})
+        if pl["residual"] > 0:
+            prior[lead] = pp * pl["residual"]
+            hyps[lead] = dict(parent, residual=True)
+            tb.add("hypothesis", f"{lead}° {parent['mode']}@{parent['location']}, cause not documented: share "
+                                 f"{pl['residual']:.4f}", parent=dnode["id"], mass=pl["residual"],
+                   detail={"residual_of": lead, "note": "predicts nothing at the next grade; gains ground only as rivals fall"})
+        else:
+            del prior[lead], hyps[lead]
+        led["prior"] = prior
+        entry = {"hid": lead, "key": parent["key"], "mode": parent["mode"], "location": parent["location"],
+                 "about": parent.get("about"), "grade": pm["grade"], "p": led["post"][lead], "nota": led["nota"],
+                 "t": state["clock"], "refine_no": k, "children": new_ids, "complete": pm["refinement_complete"],
+                 "evidence": own_evidence(d.sem, parent, g["acq_obs"])}
+        chain = list(state.get("chain") or []) + [entry]
+        tb.update(dnode, detail=dict(dnode["detail"], split=pl["split"], residual=pl["residual"],
+                                     weights=pl.get("weights", {}), abstained=pl["abstained"], children=new_ids))
+        _emit(d, state, tb.new)
+        inc = dict(state.get("incident") or {})
+        st = dict(state, chain=chain, hypotheses=hyps, ledger=led)
+        if pm["refinement_only"]:                    # an interim cause worth reporting: what to correct now
+            inc["decision"] = "refining"
+            inc["detail"] = (f"{pm['label']} at {parent['location']} (probability {_fmt_p(entry['p'])}). "
+                             f"This is a {pm['grade'].lower()}; the diagnosis continues to find what caused it.")
+            adv = pm["resolve_advice"].replace("{location}", parent["location"]).replace(
+                "{about}", parent.get("about") or parent["location"])
+            inc["resolve_advice"] = adv
+            view = make_view(d, dict(st, incident=inc), decision="refining")
+            view["times"]["last_updated"] = _iso(state, state["clock"])
+            inc["last_update_sent"] = d.incidents.on_update(view, event_time=_iso(state, state["clock"]))
+            inc["times"] = view["times"]
+        return {"hypotheses": hyps, "ledger": led, "tree": tb.new, "budget": budget, "chain": chain, "refine_no": k,
+                "incident": inc, "decision": "refine"}
 
     # ---------------------------------------------------------------- plan / execute
     def plan(self, state: dict) -> dict:
@@ -679,11 +911,21 @@ class Nodes:
         info = state.get("decision_info") or {}
         confirm = info.get("confirm") if info.get("tests", {}).get("p_leader", {}).get("ok") else None
         actx = {"hyps": hyps, "evidence": evidence, "clock": state["clock"], "budget": state.get("budget") or {},
-                "done": g["done"], "leader": led["leader"]}
+                "done": g["done"], "leader": led["leader"], "acq_available": self._acq_available()}
+        if state.get("refine_no", 0) > 0:
+            actx["min_bits"] = 0.05              # once refining, a check must be able to move the ledger
         pl = self.advisor.plan(actx, led["post"], confirm=confirm)
         cycle = state.get("cycle", 0)
         tb = TreeBuilder(state.get("tree", []), cycle, state["clock"])
         tip = _tip(state["tree"])
+        chain = state.get("chain") or []
+        last = chain[-1] if chain else None
+        if pl is None and last and hyps.get(last["hid"], {}).get("residual") and not hyps[last["hid"]].get("undetermined"):
+            tb.add("decision", f"⤺ no admissible check separates the causes of {last['mode']} @ {last['location']}: "
+                               f"answer at the {last['grade'].lower()} grade", parent=tip,
+                   detail={"decision": "collapse", "to": last["hid"], "children": last["children"]})
+            _emit(d, state, tb.new)
+            return {"plan": None, "decision": "collapse", "tree": tb.new, "decision_info": dict(info, collapse=last["hid"])}
         if pl is None:
             tb.add("decision", f"◆ IDK: no admissible check (leader {led['leader']} P = "
                                f"{_fmt_p(led['post'].get(led['leader'], 0))})", parent=tip,
@@ -703,9 +945,16 @@ class Nodes:
         why = orch.get("rationale") or ("confirm the leader's Required prediction"
                                         if chosen.get("reason") == "confirm" else "highest bits per hour")
         ranked_txt = "  >  ".join(f"{c['check_id']}({c['target']}) {c['rate']:.1f}" for c in pl["ranked"][:4])
-        cid = tb.add("check", f"Q [check] {chosen['check_id']}({chosen['target']}): {chosen['bits']:.4f} bits, "
+        acq_walk = d.dispatcher.acq.walk(chosen["check_id"], chosen["target"]) \
+            if getattr(d.dispatcher, "acq", None) is not None and d.dispatcher.is_acq(chosen["check_id"]) else None
+        via = f" via {acq_walk['method']['id']}" if acq_walk else ""
+        cid = tb.add("check", f"Q [check] {chosen['check_id']}({chosen['target']}){via}: {chosen['bits']:.4f} bits, "
                               f"{_effort_txt(chosen['effort_h'])}, {chosen['rate']:.1f} bits/h   ⧗ running",
                      parent=tip, detail={"check_id": chosen["check_id"], "target": chosen["target"],
+                                         **({"method": acq_walk["method"]["id"], "observable": acq_walk["observable"],
+                                             "target_ne": acq_walk["ne"], "walk": acq_walk["edges"],
+                                             "expects": {h: a for h, a in chosen["answers"].items() if a}}
+                                            if acq_walk else {}),
                                          "bits": chosen["bits"], "effort_h": chosen["effort_h"], "rate": chosen["rate"],
                                          "why": why, "orchestrator": orch.get("source"), "ranked": ranked_txt,
                                          "classes": chosen["classes"], "p_answer": chosen["p_answer"]})
@@ -722,7 +971,26 @@ class Nodes:
         return {"plan": plan, "tree": tb.new, "budget": budget, "decision": "continue"}
 
     def route_plan(self, state: dict) -> str:
+        if state.get("decision") == "collapse":
+            return "collapse"
         return "execute_check" if state.get("plan") else "narrate"
+
+    def collapse(self, state: dict) -> dict:
+        """The causes behind the last committed grade cannot be told apart with the checks that can be run:
+        fold them back, so that the answer is given at the grade reached, and say so."""
+        hyps = dict(state["hypotheses"])
+        led = dict(state["ledger"])
+        prior = dict(led["prior"])
+        chain = list(state.get("chain") or [])
+        last = chain.pop()
+        pid = last["hid"]
+        for c in last["children"]:
+            if c in hyps:
+                prior[pid] = prior.get(pid, 0.0) + prior.pop(c, 0.0)
+                del hyps[c]
+        hyps[pid] = dict(hyps[pid], residual=True, undetermined=True)
+        led["prior"] = prior
+        return {"hypotheses": hyps, "ledger": led, "chain": chain, "decision": "continue"}
 
     def execute_check(self, state: dict) -> dict:
         d = self.d
@@ -735,7 +1003,7 @@ class Nodes:
             obs = {"kind": "check", "check_id": cid, "target": tgt, "t_start": state["clock"],
                    "t_done": state["clock"] + chk["minutes"] * 60, "answer": answer, "field": True, "remote": False}
         else:
-            obs = d.dispatcher.run(cid, tgt, state["clock"], until=plan.get("until"))
+            obs = d.dispatcher.run(cid, tgt, state["clock"], until=plan.get("until"), **self._case_kw(state, cid))
         t_done = obs["t_done"]
         new_obs = [{k: v for k, v in obs.items() if k not in ("trace", "alarms")}]
         if cid == "CHK_PPE_PROFILE":
@@ -759,7 +1027,13 @@ class Nodes:
         observed, text = self._observed_class(state, plan, obs)
         tb = TreeBuilder(state.get("tree", []), state.get("cycle", 0), t_done)
         node = next(n for n in state["tree"] if n["id"] == plan["node"])
-        tb.update(node, label=node["label"].replace("⧗ running", f"✔ done {t_done:+.1f} s"))
+        det = dict(node["detail"])
+        if obs.get("acq"):
+            det["acq"] = {"method": obs.get("method"), "script": obs.get("script"), "target_ne": obs.get("target_ne"),
+                          "answer": obs["answer"], "steps": obs.get("steps", []),
+                          "occurrences": [{k2: o[k2] for k2 in ("occ_id", "occ_kind", "type", "entity", "t_event", "resolved")}
+                                          for o in obs.get("occurrences", [])]}
+        tb.update(node, label=node["label"].replace("⧗ running", f"✔ done {t_done:+.1f} s"), detail=det)
         if observed in plan["branches"]:
             bn = next(n for n in state["tree"] if n["id"] == plan["branches"][observed])
             tb.update(bn, taken=True, label=bn["label"].split(" ┄▶")[0].replace("(", f"{text} (", 1) + "  ✔",
@@ -770,8 +1044,22 @@ class Nodes:
         _emit(d, state, tb.new)
         return {"obs_log": new_obs, "clock": t_done, "budget": budget, "tree": tb.new, "pending_check": None}
 
+    def _case_kw(self, state: dict, cid: str) -> dict:
+        """What an acquisition method needs to know about the case: the onset window, the resource the
+        leading hypothesis is about, and facts read earlier."""
+        if not (hasattr(self.d.dispatcher, "is_acq") and self.d.dispatcher.is_acq(cid)):
+            return {}
+        led = state.get("ledger") or {}
+        lead = (state.get("hypotheses") or {}).get(led.get("leader")) or {}
+        chain = state.get("chain") or []
+        about = lead.get("about") or lead.get("location") or (chain[-1].get("about") if chain else None)
+        return {"case": {"onset": state["frame"]["onset"], "about": about,
+                         "facts": case_facts(gather(state)["acq_obs"])}}
+
     def _observed_class(self, state: dict, plan: dict, obs: dict) -> tuple[str, str]:
         cid = plan["check_id"]
+        if obs.get("acq"):
+            return obs["answer"]["class"], obs["answer"]["detail"]
         if cid == "CHK_PPE_PROFILE":
             cls = classify_trace(obs.get("trace"))
             key = answer_key(cls)
@@ -823,7 +1111,12 @@ class Nodes:
         ev = []
         if fit:
             ev.append(f"PPE {fit['kind']} of {fit['magnitude_db']} dB {fit['position_km']:.1f} km into {fit['span']} on {fit['och']}")
+        for o in gather(state)["acq_obs"][-4:]:
+            if o["answer"]["class"] not in ("unavailable", "refused"):
+                ev.append(f"{o['check_id']} on {o['target']} answered {o['answer']['class']}")
         for n in state.get("tree", []):
+            if len(ev) >= 4:
+                break
             if n["kind"] == "question" and n["detail"].get("eliminates"):
                 elim = sorted(set(n["detail"]["eliminates"]), key=lambda x: int(x[1:]))[:3]
                 names = ", ".join(f"{hyps[x]['mode']}@{hyps[x]['location']}" for x in elim if x in hyps)
@@ -870,8 +1163,26 @@ class Nodes:
             src = d.sem.value(h["location"], "sourceNE") or d.sem.hosting_ne(h["location"]) or h["location"]
             adv = m["resolve_advice"]
             for k, v in {"{location}": h["location"], "{source_ne}": src, "{position_text}": position_text(fit),
-                         "{root_alarm}": root_alarm or "the root alarm", "{root_port}": root_port or h["location"]}.items():
+                         "{root_alarm}": root_alarm or "the root alarm", "{root_port}": root_port or h["location"],
+                         "{about}": h.get("about") or h["location"]}.items():
                 adv = adv.replace(k, v)
+            chain = [c for c in (state.get("chain") or []) if d.sem.mode(c["mode"])["refinement_only"]]
+            if chain:                                  # what to correct now, then what to fix for good
+                first = chain[0]
+                now = d.sem.mode(first["mode"])["resolve_advice"].replace("{location}", first["location"]).replace(
+                    "{about}", first.get("about") or first["location"])
+                adv = f"Now: {now} Cause: {adv}"
+                pop = next((o for o in gather(state)["acq_obs"] if o["check_id"] == "CHK_POPULATION"), None)
+                exposed = [x for x in ((pop or {}).get("answer", {}).get("attrs", {}).get("exposed") or [])]
+                if exposed:
+                    adv += f" Exposure: {', '.join(exposed)} run the same release and should be checked and upgraded."
+                path = " ← ".join(f"{c['mode']} @ {c['location']}" for c in chain + [{"mode": h["mode"], "location": h["location"]}])
+                inc["detail"] = inc["detail"].rstrip() + f" Cause chain: {path}."
+                if h.get("residual"):
+                    inc["detail"] += " The cause behind it is not documented; the leader holds its place because its documented causes were refuted."
+            if h.get("undetermined"):
+                inc["detail"] = inc["detail"].rstrip() + (" The cause behind it could not be determined: the checks that would "
+                                                          "tell its documented causes apart cannot be run or did not decide.")
             inc["resolve_advice"] = adv
         tb = TreeBuilder(state.get("tree", []), state.get("cycle", 0), state["clock"])
         root = next(n for n in state["tree"] if n["kind"] == "root")
@@ -922,10 +1233,59 @@ class Nodes:
     def verify_gate(self, state: dict) -> dict:
         return {}
 
+    def _scope_check(self, state: dict) -> dict | None:
+        """A verification read predicted by the committed chain and not yet made (doc 09 §7.5)."""
+        can = self._acq_available()
+        committed = (state.get("decision_info") or {}).get("committed")
+        if can is None or not committed:
+            return None
+        done = set(gather(state)["done"])
+        for c in [committed] + list(reversed(state.get("chain") or [])):
+            for e in A.expectations(self.d.sem, c):
+                if self.d.sem.checks()[e["check"]]["term_kind"] == "scope" and f"{e['check']}({e['target']})" not in done \
+                        and can(e["check"], e["target"]):
+                    return dict(e, hid=c["hid"])
+        return None
+
     def route_verify(self, state: dict) -> str:
-        if state.get("mode") == "verify" and self._verify_pending(state):
-            return "wait"
+        if state.get("mode") == "verify":
+            if self._scope_check(state):
+                return "verify_check"
+            if self._verify_pending(state):
+                return "wait"
         return "await_closure"
+
+    def verify_check(self, state: dict) -> dict:
+        d = self.d
+        e = self._scope_check(state)
+        cid, tgt = e["check"], e["target"]
+        obs = d.dispatcher.run(cid, tgt, state["clock"], **self._case_kw(state, cid))
+        t_done = obs["t_done"]
+        ans = obs["answer"]
+        ok = ans["class"] == e["answer"]
+        budget = dict(state.get("budget") or {})
+        budget["checks"] = budget.get("checks", 0) + 1
+        budget["remote_checks"] = budget.get("remote_checks", 0) + 1
+        budget["effort_h"] = round(budget.get("effort_h", 0.0) + d.sem.checks()[cid]["minutes"] / 60.0, 6)
+        budget["checks_done"] = list(budget.get("checks_done", [])) + [f"{cid}({tgt})"]
+        tb = TreeBuilder(state.get("tree", []), state.get("cycle", 0), t_done)
+        vnode = next((n for n in reversed(state["tree"]) if n["kind"] == "decision"
+                      and n["detail"].get("decision") == "commit"), None)
+        tb.add("verify", f"{'✓' if ok else '✗'} verify {cid}({tgt}) via {obs.get('method')}: {ans['detail']} "
+                         f"(predicted by {e['mode']}: {e['answer']})",
+               parent=vnode["id"] if vnode else _tip(state["tree"]),
+               detail={"check_id": cid, "target": tgt, "predicted": e["answer"], "observed": ans["class"], "ok": ok,
+                       "acq": {"method": obs.get("method"), "script": obs.get("script"), "target_ne": obs.get("target_ne"),
+                               "answer": ans, "steps": obs.get("steps", [])}, "walk": obs.get("walk", [])})
+        _emit(d, state, tb.new)
+        inc = dict(state.get("incident") or {})
+        drift = (ans.get("attrs") or {}).get("drift") or []
+        if drift:
+            inc["repair_scope"] = drift
+            items = "; ".join(f"{x['resource']} {x['item']} = {x['intent']} (running {x['running']})" for x in drift)
+            inc["resolve_advice"] = (inc.get("resolve_advice") or "") + f" Items to re-apply on {tgt}: {items}."
+        return {"obs_log": [{k: v for k, v in obs.items() if k not in ("trace", "alarms")}], "clock": t_done,
+                "budget": budget, "tree": tb.new, "incident": inc}
 
     def wait(self, state: dict) -> dict:
         times = self._verify_pending(state)
@@ -996,10 +1356,15 @@ def episode_of(sem, state: dict, verification: str) -> dict:
     fr = state["frame"]
     eid = "ep-" + hashlib.sha1(f"{state['created_at']}|{state.get('raw_incident_id')}|{state['incident_no']}"
                                .encode()).hexdigest()[:12]
+    chain = list(state.get("chain") or [])
+    first = chain[0] if chain else committed          # the grade the first-pass lines can propose again
     return {"id": eid, "incident_no": state["incident_no"], "created_at": state["created_at"],
             "signature": fr["role_form"],
-            "conclusion": {"mode": committed["mode"], "location": committed["location"],
-                           "relations": conclusion_relations(sem, fr, committed["mode"], committed["location"])},
+            "conclusion": {"mode": first["mode"], "location": first["location"],
+                           "relations": conclusion_relations(sem, fr, first["mode"], first["location"]),
+                           "chain": [{"mode": c["mode"], "location": c["location"], "grade": c["grade"]}
+                                     for c in chain] + ([{"mode": committed["mode"], "location": committed["location"],
+                                                          "grade": committed.get("grade", "Root")}] if chain else [])},
             "outcome": "committed", "verification": verification,
             "summary": f"{committed['mode']} at {committed['location']} (P {committed['p']:.4f})",
             "source": f"raw incident {state.get('raw_incident_id')}"}
@@ -1057,6 +1422,14 @@ def incident_graph_ttl(sem, state: dict, committed: dict) -> str:
     lines.append(f"    dx:onsetStart \"{_iso(state, frame['onset'][0])}\"^^xsd:dateTime .")
     for it in frame["items"]:
         sym = f"<urn:x-diag-incident:{no}:{it['id']}>"
+        cites = " , ".join(f'"{e}"' for e in it["events"][:12])
         lines.append(f"{sym} a onm:Symptom ; dx:symptomOf {inc} ; dx:aboutResource <{sem.iri(it['resource'])}> ; "
-                     f"dx:condition \"{it['condition']}\" .")
+                     f"dx:condition \"{it['condition']}\" ; dx:citesRecord {cites} .")
+    # write-back (Option C, rule C1): the durable graph cites the store identities of the occurrences it rests on
+    for i, c in enumerate(state.get("chain") or []):
+        lines.append(f"<urn:x-diag-incident:{no}:cause{i}> a onm:Cause ; dx:causeOf {inc} ; dx:mode kb:{c['mode']} ; "
+                     f"dx:location <{sem.iri(c['location'])}> ; dx:probability \"{c['p']:.6f}\"^^xsd:decimal .")
+    for o in gather(state)["acq_obs"]:
+        for occ in o.get("occurrences", []):
+            lines.append(f"{inc} dx:citesRecord \"{occ['occ_id']}\" .")
     return "\n".join(lines) + "\n"

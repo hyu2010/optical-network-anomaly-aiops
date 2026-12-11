@@ -9,6 +9,7 @@ never imports these generators.
   python tools/make_fixtures.py fibre-cut          # tests/diag_agent/fixtures/fiber_cut_oms3.db (incidents 42/43)
   python tools/make_fixtures.py variants           # tests/diag_agent/fixtures/variants.db (one per fault type)
   python tools/make_fixtures.py history            # tests/diag_agent/fixtures/history.db (warm-memory sources)
+  python tools/make_fixtures.py nonphysical        # tests/diag_agent/fixtures/nonphysical.db (config_mismatch + management plane)
   python tools/make_fixtures.py dataset --per-fault 4 --out data/diag_agent/dataset.db
 """
 
@@ -151,6 +152,39 @@ def make_history(seed: int = 101) -> Path:
     return path
 
 
+# Non-physical cases (doc 08): the same config_mismatch alarm cascade, different planted causes.
+NONPHYSICAL_BASE = datetime(2026, 12, 10, 9, 30, 0, tzinfo=timezone.utc)
+NONPHYSICAL: list[tuple[str, dict]] = [
+    ("stale_restore", {"sub_cause": "kd0417"}),
+    ("stale_restore", {"sub_cause": "flash_fault"}),
+    ("stale_restore", {"sub_cause": "backup_disabled"}),
+    ("far_end_manual", {}),
+    ("far_end_controller", {}),
+    ("near_end_expected", {}),
+    ("stale_restore", {"sub_cause": "kd0417", "log_gap": True}),
+]
+
+
+def make_nonphysical(seed: int = 61) -> Path:
+    import json
+    from simulator import mgmt_plane
+    path = FIXTURES / "nonphysical.db"
+    conn = _fresh(path, first_id=61)
+    topo = _topology()
+    statements = json.loads((ROOT / "data" / "yang" / "intent.json").read_text())["diag-agent-intent:intent"]["statement"]
+    port = "C.OTU.line_from_B"
+    for i, (cause, cargs) in enumerate(NONPHYSICAL):
+        base = NONPHYSICAL_BASE + timedelta(hours=i)
+        rid, sid = record(conn, topo, "config_mismatch", ["C", "C.OTU", port], base, seed + i)
+        built = mgmt_plane.build(topo, statements, port=port, created_at=base, cause=cause, cause_args=cargs)
+        for iid in (rid, sid):
+            mgmt_plane.store(conn, iid, built)
+        print(f"  {rid:3d}/{sid:3d}  config_mismatch {port}  cause {cause} {cargs}")
+    conn.close()
+    print(path)
+    return path
+
+
 def make_dataset(out: Path, per_fault: int, seed: int) -> Path:
     conn = _fresh(out)
     topo = _topology()
@@ -177,6 +211,8 @@ def main() -> int:
     p.add_argument("--seed", type=int, default=11)
     p = sub.add_parser("history")
     p.add_argument("--seed", type=int, default=101)
+    p = sub.add_parser("nonphysical")
+    p.add_argument("--seed", type=int, default=61)
     p = sub.add_parser("dataset")
     p.add_argument("--out", default=str(ROOT / "data" / "diag_agent" / "dataset.db"))
     p.add_argument("--per-fault", type=int, default=4)
@@ -189,12 +225,15 @@ def main() -> int:
         make_variants(a.seed)
     elif a.cmd == "history":
         make_history(a.seed)
+    elif a.cmd == "nonphysical":
+        make_nonphysical(a.seed)
     elif a.cmd == "dataset":
         make_dataset(Path(a.out), a.per_fault, a.seed)
     else:
         make_fibre_cut()
         make_variants()
         make_history()
+        make_nonphysical()
     return 0
 
 

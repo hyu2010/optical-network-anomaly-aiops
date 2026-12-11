@@ -1,0 +1,10 @@
+# Linear, so it is one method with its steps as an attribute (no walk passes
+# through them).  Two reads ten seconds apart tell a stable value from a
+# flapping one.
+id: M-OH-CLI
+observable: otu-overhead
+steps:
+  - { id: r1, run: "display otu-overhead {target}", parse: otu_overhead }
+  - { id: w,  wait_s: 10 }
+  - { id: r2, run: "display otu-overhead {target}", parse: otu_overhead }
+classify: oh_read

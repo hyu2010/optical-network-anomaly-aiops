@@ -542,3 +542,19 @@ The narrator LLM writes the operator summary from a fixed template of slots: the
 | Missing documented mode leads to a wrong commit | NOTA charge, residual test, regeneration, look-alike modes kept in the KB (doc 03 §4.1) |
 | Self-confirmation | Unconfirmed episodes have weight 0.3 (§10) |
 | Ground-truth leakage | Substrate allowlist; only the `FieldOracle` and the scorer read labels (§8.3, doc 01 §5.3) |
+
+## 13. Extension: refinement passes and acquired evidence
+
+Doc 09 §7 adds, and doc 08 demonstrates:
+
+| Addition | Summary |
+|---|---|
+| Decision `REFINE` | The commit rule holds but the leader's `dx:grade` is not `Root`: return to generation, deeper. The leader's mass is split among its documented causes; a residual "cause not documented" stays on the leader unless its causes are declared complete. |
+| Decision `collapse` | No admissible check separates the candidates: fold them back and commit at the grade reached, marked "cause not determined". |
+| Refinement lines | Cause walk, change correlation, intent against state, release to defect, and the LLM refiner (guarded by the cause walk). |
+| Checks | Seven acquisition checks (`answersWith "acq"`). Their predicted answers come from `dx:Expectation`s in the graph, not from code. |
+| Terms | `T_check` on state reads, `T_occ` on occurrences (coincidence likelihood; absence only where the source is complete), `T_pop` on population evidence. |
+| Verification | One `scope` check predicted by the chain, after the commit. |
+| Tree | A refinement is a `decision` node (`detail.decision = "refine"`) that later checks hang under; no new node kind. |
+
+The limits of §2 gain `advisor.max_refines` (4). Once refining has begun, a return pass that widens is no longer taken.

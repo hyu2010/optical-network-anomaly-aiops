@@ -36,6 +36,19 @@ class LabelReader:
         args = [] if target in (None, "", "(none)") else str(target).split(" ")
         return {"fault_type": ft, "args": args, "target_kind": kind, "fault_target": target}
 
+    def cause_truth(self) -> dict | None:
+        """The planted cause chain of a non-physical case (mgmt_labels), or None."""
+        import json
+        import sqlite3 as _sq
+        try:
+            rows = self._q("SELECT cause, cause_args, truth FROM mgmt_labels WHERE incident_id = ?",
+                           (self.incident_id,), "mgmt_labels")
+        except _sq.OperationalError:
+            return None
+        if not rows:
+            return None
+        return {"cause": rows[0][0], "cause_args": json.loads(rows[0][1]), **json.loads(rows[0][2])}
+
     def root_ppe_position(self, span: str) -> float | None:
         rows = self._q("""SELECT a.offset_in_span_km FROM ppe_anomalies a JOIN ppe_traces t ON a.trace_id = t.id
                           WHERE t.incident_id = ? AND a.is_root = 1 AND a.span_id = ? AND a.offset_in_span_km IS NOT NULL

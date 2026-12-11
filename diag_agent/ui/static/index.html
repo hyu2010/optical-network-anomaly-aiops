@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>diag_agent — diagnosis procedure and knowledge graph</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/ui/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">diag_agent <span>Incident Server · diagnosis procedure and knowledge graph</span></div>
+  <div class="controls">
+    <label>Incident <select id="incident"></select></label>
+    <span class="sep"></span>
+    <label>Replay <select id="target"></select></label>
+    <label class="chk" title="Devices that cannot be reached during this replay (comma-separated NE ids)">unreachable <input id="unreachable" size="4" placeholder="e.g. B"></label>
+    <label class="chk" title="Use the configured LLM profile for the proposer, refiner, orchestrator and narrator"><input type="checkbox" id="llm"> LLM</label>
+    <button id="run">Run</button>
+    <span id="status"></span>
+  </div>
+</header>
+
+<div id="player">
+  <button id="first" title="first step">⏮</button>
+  <button id="prev" title="previous step (←)">◀</button>
+  <button id="play" title="play">▶ play</button>
+  <button id="next" title="next step (→)">▶</button>
+  <button id="last" title="last step">⏭</button>
+  <input type="range" id="slider" min="0" max="0" value="0">
+  <span id="stepno"></span>
+  <span id="steptitle"></span>
+</div>
+
+<main>
+  <aside id="steps"></aside>
+
+  <section id="center">
+    <nav id="tabs">
+      <button data-tab="tree" class="on">Diagnosis tree</button>
+      <button data-tab="kg">Knowledge graph · this incident</button>
+      <button data-tab="schema">Schema · three layers</button>
+      <button data-tab="notes">ietf-incident notifications</button>
+      <span class="grow"></span>
+      <label class="chk" id="traceBox"><input type="checkbox" id="trace"> trace view</label>
+      <label class="chk" id="dimBox"><input type="checkbox" id="showall"> show whole graph</label>
+      <input id="search" placeholder="find a node, e.g. KD_0417" size="22">
+    </nav>
+    <div id="pane-tree" class="pane on"><div id="tree"></div></div>
+    <div id="pane-kg" class="pane"><svg id="kg"></svg><div class="legend" id="kg-legend"></div></div>
+    <div id="pane-schema" class="pane"><svg id="schema"></svg><div class="legend" id="schema-legend"></div></div>
+    <div id="pane-notes" class="pane"><div id="notes"></div></div>
+  </section>
+
+  <aside id="inspector">
+    <div id="incident-card"></div>
+    <div id="step-card"></div>
+    <div id="node-card"></div>
+  </aside>
+</main>
+
+<script src="/ui/static/graph.js"></script>
+<script src="/ui/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+# NE facts: run once when the first session to an element opens.  The release
+# it returns is a device READING; the map's optx:runsRelease is only a claim.
+id: M-VERSION-CLI
+observable: software-release
+steps:
+  - { id: v1, run: "display version", parse: version }
+classify: release

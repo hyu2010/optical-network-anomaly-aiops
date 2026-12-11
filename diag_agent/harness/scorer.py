@@ -32,6 +32,10 @@ def score(sem, state: dict, db_path: str, raw_incident_id: int) -> dict[str, Any
     truth = labels.truth()
     mode = true_mode(sem, truth["fault_type"])
     locs = expected_locations(sem, mode, truth["args"])
+    cause = labels.cause_truth()                 # a planted cause chain: the truth is its root cause
+    alarm_truth = (mode, set(locs))
+    if cause:
+        mode, locs = cause["root"]["mode"], {cause["root"]["location"]}
     led = state.get("ledger") or {}
     info = state.get("decision_info") or {}
     hyps = state.get("hypotheses") or {}
@@ -68,5 +72,20 @@ def score(sem, state: dict, db_path: str, raw_incident_id: int) -> dict[str, Any
         pos = labels.root_ppe_position(spans[-1])
         if pos is not None:
             out["position_error_km"] = round(abs(committed["fit"]["position_km"] - pos), 3)
+    if cause:
+        got = [(c["mode"], c["location"]) for c in (state.get("chain") or [])]
+        if committed:
+            got.append((committed["mode"], committed["location"]))
+        want = [(cause[g]["mode"], cause[g]["location"]) for g in ("manifestation", "mechanism", "root")]
+        out["truth"]["chain"] = {g: cause[g] for g in ("manifestation", "mechanism", "root")}
+        out["truth"]["cause"] = cause["cause"]
+        out["chain"] = got
+        out["chain_correct"] = all(w in got for w in want)
+        # a correct manifestation with "cause not determined" is partial, not wrong
+        out["partial"] = bool(committed) and not out["correct"] and \
+            ((committed["mode"], committed["location"]) in want[:2] or
+             (committed["mode"] == alarm_truth[0] and committed["location"] in alarm_truth[1]))
+        if not out["truth_in_90_set"]:
+            out["truth_in_90_set"] = out["partial"]
     out["label_reads"] = labels.access_log()
     return out

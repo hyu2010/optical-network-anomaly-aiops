@@ -18,6 +18,9 @@ Status: **implemented**. The package lives under `diag_agent/`. How to install a
 | 05 | [LangGraph implementation and LLM configuration](05_langgraph_and_llm_config.md) | State schema, nodes and edges, checkpointing, streaming, human-in-the-loop, and config-file LLM switching between DeepSeek and local vLLM |
 | 06 | [Incident server (ietf-incident)](06_incident_server.md) | Incident identification, lifecycle, the RPCs and their errors, notifications, the payload mapping, and the extension YANG module |
 | 07 | [Test case: fibre cut on span_OMS3_BC](07_test_case_fiber_cut.md) | An end-to-end worked diagnosis: reasoning steps, tree growth, ledger arithmetic, the JSON payloads and acceptance criteria |
+| 08 | [Test case: non-physical fault, stale configuration restore](08_test_case_stale_config_restore.md) | A trail-trace mismatch at C traced through three cause grades to a software defect on B: several hypotheses at each grade, seven device reads, three refinement passes, the payloads and acceptance criteria |
+| 09 | [Knowledge graph for non-physical faults: Option C, the walks, know-how](09_knowledge_graph_option_c_and_walks.md) | The three schema layers and how they are tied; occurrences bound by the application (Option C) and the binder; entity, attribute or relation property, item by item; the walks; what know-how is in the graph and what is in tools; refinement passes and the terms on acquired evidence; the test bed's management plane |
+| 10 | [GUI](10_gui.md) | The web page that plays a diagnosis step by step and draws each step's walk on the three-layer knowledge graph; its API |
 
 ## Design artefacts beside the documents
 
@@ -26,6 +29,7 @@ Status: **implemented**. The package lives under `diag_agent/`. How to install a
 | `ontology/onm-rfc9940.ttl` | Upper ontology: the RFC 9940 terms and relationships as OWL |
 | `ontology/optx-optical.ttl` | Optical-domain layer aligned with the simulator's YANG (RFC 8345, TE, WSON, OTN, inventory) |
 | `ontology/dx-diagnosis.ttl` | Diagnostic-knowledge layer: fault modes, effects, location terms, checks, rules, hypotheses and the tree |
+| `ontology/kb-nonphysical.ttl` | Non-physical fault modes, cause links, expectations, observables, acquisition methods, log event types, occurrence kinds (copy of the package file) |
 | `ontology/kb-fault-modes.ttl` | Populated documentation: 13 fault modes covering the 11 simulator faults plus SECTION_CUT and the documented-only AMP_FAIL, with their effects, cascade rules, location terms, alarm types, checks and consistency rules |
 | `ontology/example-lab-mesh.trig` | Populated instances (a lab-mesh excerpt plus the fibre-cut case) in bitemporal named graphs |
 | `yang/diag-agent-incident-ext.yang` | Extension module (prefix `dax`): optical cause identities, the PPE event type, `ticket-no` and the diagnosis-task list (draft A.3/A.4), and the diagnosis summary with a tree reference |

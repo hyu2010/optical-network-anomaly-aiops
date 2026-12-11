@@ -29,7 +29,7 @@ def build_semantic(settings: Settings, *, force: bool = False):
     else:
         sem = SemanticStore.build(yang_dir=settings.path("substrate.yang_dir"),
                                   catalog_dir=settings.path("substrate.catalog_dir"), repo_root=settings.root,
-                                  kb_release=settings.get("memory.semantic.kb_release", "kb-2026.11.0"))
+                                  kb_release=settings.get("memory.semantic.kb_release", "kb-2026.12.0"))
         sem.save(path)
     ypath = alarm_types_yang_path(settings)
     if force or not ypath.exists():
@@ -140,11 +140,20 @@ class Agent:
             self.episodic = EpisodeStore(ep_path)
         self.labels = LabelReader(opts.db, opts.incident, component="field_oracle")
         oracle = FieldOracle(self.labels, seed=opts.field_seed)
-        self.dispatcher = CheckDispatcher(self.sem, self.substrate, oracle)
+        from .environment.binding.binder import OccurrenceBinder
+        from .environment.mgmt.device_access import NoDevices, SimulatedDevices
+        self.devices = SimulatedDevices(opts.db, incident_id, settings.root,
+                                        unreachable=set(opts.scenario.get("unreachable") or []))
+        if not self.devices.available() or opts.scenario.get("device_access") is False:
+            self.devices.close()
+            self.devices = NoDevices()
+        self.binder = OccurrenceBinder(self.sem, self.substrate, self.devices, self.substrate.created_at)
+        self.dispatcher = CheckDispatcher(self.sem, self.substrate, oracle, devices=self.devices, binder=self.binder)
         self.incidents = incidents or build_incident_service(settings, opts.incidents_store, opts.validate)
         cfg = settings.agent
         self.deps = Deps(sem=self.sem, substrate=self.substrate, episodic=self.episodic, llm=self.llm,
                          dispatcher=self.dispatcher, incidents=self.incidents, cfg=cfg,
+                         binder=self.binder, devices=self.devices,
                          kb_release=self.sem.kb_release, llm_profile=settings.llm_profile_name,
                          scenario=opts.scenario, ppe_access=cfg.get("ppe_access", "on_demand"), writer=writer,
                          publish_incident_graph=opts.learn)
@@ -188,6 +197,7 @@ class Agent:
 
     def close(self) -> None:
         self.substrate.close()
+        self.devices.close()
         if hasattr(self.episodic, "close"):
             self.episodic.close()
 

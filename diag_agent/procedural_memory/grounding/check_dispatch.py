@@ -10,15 +10,24 @@ from __future__ import annotations
 from typing import Any
 
 from ...environment.checks.remote import RemoteChecks
+from .acquisition import Acquisition
 
 
 class CheckDispatcher:
     """Concrete `CheckExecutor`."""
 
-    def __init__(self, sem, substrate, field=None):
+    def __init__(self, sem, substrate, field=None, *, devices=None, binder=None):
         self.sem = sem
-        self.remote = RemoteChecks(substrate)
+        self.remote = RemoteChecks(binder or substrate)
         self.field = field
+        self.acq = Acquisition(sem, devices, binder) if (devices is not None and binder is not None) else None
+
+    def is_acq(self, check_id: str) -> bool:
+        return self.sem.checks().get(check_id, {}).get("answers_with") == "acq"
+
+    def acq_available(self, check_id: str, target: str) -> bool:
+        """An acquisition check can run if a walk over the graph finds a method and the element is reachable."""
+        return self.acq is not None and self.acq.available(check_id, target)
 
     def duration_s(self, check_id: str, target: str, t_s: float, until: float | None = None) -> float:
         if check_id == "CHK_WAIT":
@@ -35,11 +44,18 @@ class CheckDispatcher:
             return target
         return None
 
-    def run(self, check_id: str, target: str, t_s: float, until: float | None = None) -> dict[str, Any]:
+    def run(self, check_id: str, target: str, t_s: float, until: float | None = None,
+            case: dict | None = None) -> dict[str, Any]:
         t_done = t_s + self.duration_s(check_id, target, t_s, until)
         obs: dict[str, Any] = {"kind": "check", "check_id": check_id, "target": target, "t_start": round(t_s, 3),
                                "t_done": round(t_done, 3), "remote": self.sem.checks()[check_id]["remote"]}
-        if check_id == "CHK_PPE_PROFILE":
+        if self.is_acq(check_id):
+            if self.acq is None:
+                obs.update(acq=True, answer={"class": "unavailable", "detail": "no device access", "attrs": {}},
+                           steps=[], occurrences=[], walk=[])
+            else:
+                obs.update(self.acq.run(check_id, target, t_s, t_done, case or {"onset": [0.0, 0.0]}))
+        elif check_id == "CHK_PPE_PROFILE":
             r = self.remote.ppe_profile(target, t_done)
             obs["trace"] = r if r.get("available") else None
             obs["answer"] = {"available": bool(r.get("available")),

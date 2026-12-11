@@ -282,3 +282,12 @@ In the server, every outgoing payload is validated in the same way in CI and in 
 | `07-incidents-strict.json`, `08-incidents-extended.json` | `GET` of the incidents container after closure, in each mode |
 | `09-diagnosis-task-notification.json` | Task finished |
 | `10-error-diagnose-not-found.json`, `11-error-resolve-unresolved.json` | Error responses |
+
+## 10. Extension: layered causes (doc 08 §7)
+
+- **Decision `refining`.** A new value of the `decision` typedef. The incident carries a probable cause that is established but is not a root cause, while the diagnosis continues. Each refinement of a reportable cause sends an `updated` notification.
+- **Several probable causes at commit.** The causes committed at each grade are all reported: the manifestation (what to correct now) and the root cause (what to fix for good). Entries with the same `node-ref` and `cause-name` merge into one, with every grade in its `detail` and one `resource` per location.
+- **New cause names** in `diag-agent-incident-ext`: `overhead-transmit-mismatch`, `overhead-expected-mismatch` (base `configuration-mismatch`); `misconnection`, `manual-configuration-change`, `controller-misprovisioning`, `board-unprovisioned`, `backup-disabled`, `software-defect` (base `inc:service-misconfiguration`); `storage-fault` (base `inc:hardware-failure`); `overhead-processing-fault` (base `inc:interface-hardware-failure`). The incident model has no cause name for software; the category `ietf-incident:device-software` carries that class.
+- **New event types** `config-read` and `log-event` (base `inc:notif`), carried in the `notification` case with `event-time` and `hostname`. Their `event-id` is the record's identity in its own store, so `probable-events` cite the evidence exactly.
+- **Resolve advice** has up to three parts: *Now*, *Cause*, *Exposure*, followed by the repair scope found by verification.
+- **GUI.** `diag-agent serve` also mounts the page of doc 10 at `/ui/` and its JSON API under `/diag/v1/ui` and `/diag/v1/kg`.

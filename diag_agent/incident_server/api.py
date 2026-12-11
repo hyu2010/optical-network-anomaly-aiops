@@ -34,9 +34,11 @@ def _authorised(svc_tokens: dict, request: Request, right: str) -> bool:
     return right in str(svc_tokens.get(tok, "")).split()
 
 
-def create_app(service: IncidentService, *, tokens: dict | None = None) -> FastAPI:
+def create_app(service: IncidentService, *, tokens: dict | None = None, ui=None) -> FastAPI:
     app = FastAPI(title="diag_agent Incident Server", version="1.0")
     tokens = tokens or {}
+    if ui is not None:                       # the web GUI (doc 10): /ui/ and /diag/v1/{ui,kg}/...
+        ui.register(app)
 
     def deny() -> JSONResponse:
         return _yang({"ietf-restconf:errors": {"error": [{"error-type": "protocol", "error-tag": "access-denied",

@@ -34,7 +34,7 @@
 kb:release a owl:Ontology ;
     owl:imports <https://optical-aiops.example/ns/diagnosis> ;
     rdfs:label "diag_agent KB for the OSN 9800 lab mesh"@en ;
-    owl:versionInfo "kb-2026.11.0" .
+    owl:versionInfo "kb-2026.12.0" .
 
 dx:noCascade a owl:DatatypeProperty ; rdfs:domain dx:Effect ; rdfs:range xsd:boolean ;
     rdfs:comment "The propagator does not close this effect under the cascade rules."@en .

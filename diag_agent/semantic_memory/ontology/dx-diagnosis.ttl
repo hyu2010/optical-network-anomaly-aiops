@@ -236,3 +236,147 @@ dx:complete      a owl:DatatypeProperty ; rdfs:domain dx:CompletenessDeclaration
 [] a dx:CompletenessDeclaration ; dx:aboutProperty optx:partOfSection ; dx:complete false ;
    rdfs:comment "Cable/duct records may be missing (shared risk can be unrecorded)."@en .
 [] a dx:CompletenessDeclaration ; dx:aboutProperty optx:launchAmplifier ; dx:complete false .
+
+# ============================================================================
+#  (4) Cause structure and acquisition know-how (doc 09).
+#
+#  Two kinds of know-how (Janz, "Beyond Physical Faults", Part II):
+#   * DIAGNOSTIC know-how: which causes can lie behind which, and what each
+#     predicts.  Held here as cause links and expectations; the reasoning
+#     (generation, winnowing, ledger) walks them.  No decision tree is stored.
+#   * ACQUISITION know-how: how to obtain one observable from one kind of
+#     equipment.  Held here as observables and methods with their qualifiers;
+#     the script body lives in a versioned repository and is run by a tool.
+# ============================================================================
+dx:Grade a owl:Class ; owl:oneOf ( dx:Manifestation dx:Mechanism dx:Root ) ;
+    rdfs:comment "How deep a cause is: what is wrong and where (Manifestation), how it came about (Mechanism), what must change so that it does not recur (Root)."@en .
+dx:Manifestation a dx:Grade ; dx:gradeRank 0 .
+dx:Mechanism     a dx:Grade ; dx:gradeRank 1 .
+dx:Root          a dx:Grade ; dx:gradeRank 2 .
+dx:gradeRank a owl:DatatypeProperty ; rdfs:domain dx:Grade ; rdfs:range xsd:integer .
+dx:grade     a owl:ObjectProperty ; rdfs:domain dx:FaultMode ; rdfs:range dx:Grade ;
+    rdfs:comment "Absent = dx:Root (every physical mode of kb-2026.11 is a root cause)."@en .
+dx:refinementOnly a owl:DatatypeProperty ; rdfs:domain dx:FaultMode ; rdfs:range xsd:boolean ;
+    rdfs:comment "true = proposed only by a refinement pass (through a cause link), never by the first-pass walk from the alarms."@en .
+dx:refinementComplete a owl:DatatypeProperty ; rdfs:domain dx:FaultMode ; rdfs:range xsd:boolean ;
+    rdfs:comment "Completeness declared for this mode's cause links: true = the linked causes partition the mode, so no mass is left on 'cause not documented'."@en .
+dx:faultClass a owl:DatatypeProperty ; rdfs:domain dx:FaultMode ; rdfs:range xsd:string ;
+    rdfs:comment "physical | configuration | element-software | management-system."@en .
+dx:divergencePattern a owl:DatatypeProperty ; rdfs:domain dx:FaultMode ; rdfs:range xsd:string ;
+    rdfs:comment "The pattern of intent-against-state divergence this mode leaves: earlier-intent | arbitrary | other-trail."@en .
+
+dx:CauseLink a owl:Class ;
+    rdfs:comment "Reified relation 'effect mode is caused by cause mode' (rules P1, P2). Its qualifiers sit on the relation: where the cause lies relative to the effect (a location role, i.e. a named walk), the documented share, and whether it refines (what/where) or causes (why)."@en .
+dx:effectMode  a owl:ObjectProperty ; rdfs:domain dx:CauseLink ; rdfs:range dx:FaultMode .
+dx:causeMode   a owl:ObjectProperty ; rdfs:domain dx:CauseLink ; rdfs:range dx:FaultMode .
+dx:whereRole   a owl:ObjectProperty ; rdfs:domain dx:CauseLink ; rdfs:range dx:LocationRole ;
+    rdfs:comment "Named walk from the effect's location to the cause's location."@en .
+dx:share       a owl:DatatypeProperty ; rdfs:domain dx:CauseLink ; rdfs:range xsd:decimal ;
+    rdfs:comment "Documented share of the effect mode's occurrences due to this cause (a rate qualifier, P1)."@en .
+dx:linkKind    a owl:DatatypeProperty ; rdfs:domain dx:CauseLink ; rdfs:range xsd:string ;
+    rdfs:comment "refines | causes."@en .
+
+dx:ProbableCause a owl:Class ;
+    rdfs:comment "Reified relation from an alarm type to a fault mode it names as a probable cause, with the location term as a qualifier (rules P1, P2). dx:possibleCause is the derived shortcut."@en .
+dx:ofAlarmType a owl:ObjectProperty ; rdfs:domain dx:ProbableCause ; rdfs:range optx:AlarmType .
+dx:namesMode   a owl:ObjectProperty ; rdfs:domain dx:ProbableCause ; rdfs:range dx:FaultMode .
+
+dx:Observable a owl:Class ;
+    rdfs:comment "What is measured or read (E2, E3): shared by hypotheses, checks and methods."@en .
+dx:obsId          a owl:DatatypeProperty ; rdfs:domain dx:Observable ; rdfs:range xsd:string .
+dx:yieldsKind     a owl:ObjectProperty ; rdfs:domain dx:Observable ; rdfs:range optx:OccurrenceKind ;
+    rdfs:comment "The kind of occurrence a read of this observable produces (bound by the application, Option C)."@en .
+dx:observes       a owl:ObjectProperty ; rdfs:domain dx:Check ; rdfs:range dx:Observable .
+dx:termKind       a owl:DatatypeProperty ; rdfs:domain dx:Check ; rdfs:range xsd:string ;
+    rdfs:comment "Which winnowing term reads the answer: state (T_check) | occurrence (T_occ) | population (T_pop) | scope (no term)."@en .
+dx:answerClasses  a owl:DatatypeProperty ; rdfs:domain dx:Check ; rdfs:range xsd:string ;
+    rdfs:comment "Space-separated answer classes."@en .
+dx:absentClass    a owl:DatatypeProperty ; rdfs:domain dx:Check ; rdfs:range xsd:string ;
+    rdfs:comment "For an occurrence check: the class that means 'not found'."@en .
+dx:backgroundRatePerYear a owl:DatatypeProperty ; rdfs:range xsd:decimal ;
+    rdfs:comment "How often the searched occurrence happens anyway, per target and year. A hypothesis that does not predict a found occurrence gives it this chance of coincidence."@en .
+dx:searchWindowS  a owl:DatatypeProperty ; rdfs:domain dx:Check ; rdfs:range xsd:integer ;
+    rdfs:comment "Length of the change window W_change before onset, in seconds."@en .
+dx:completeWhen   a owl:DatatypeProperty ; rdfs:domain dx:Check ; rdfs:range xsd:string ;
+    rdfs:comment "Condition under which the source is complete over the window, so that absence may count (e.g. 'contiguous')."@en .
+
+dx:AcquisitionMethod a owl:Class ;
+    rdfs:comment "One way to obtain an observable (E2, E4, E6): protocol, script reference, cost and risk. An active test is a method too."@en .
+dx:methodId      a owl:DatatypeProperty ; rdfs:domain dx:AcquisitionMethod ; rdfs:range xsd:string .
+dx:acquiredBy    a owl:ObjectProperty ; rdfs:domain dx:Observable ; rdfs:range dx:AcquisitionMethod .
+dx:appliesToType a owl:ObjectProperty ; rdfs:domain dx:AcquisitionMethod ;
+    rdfs:comment "optx:EquipmentType or optx:ManagementSystem the method applies to."@en .
+dx:validFromRelease a owl:ObjectProperty ; rdfs:domain dx:AcquisitionMethod ; rdfs:range optx:SoftwareRelease ;
+    rdfs:comment "Qualifier: the method is valid for this release and those that supersede it."@en .
+dx:protocol      a owl:DatatypeProperty ; rdfs:domain dx:AcquisitionMethod ; rdfs:range xsd:string .
+dx:stateChanging a owl:DatatypeProperty ; rdfs:domain dx:AcquisitionMethod ; rdfs:range xsd:boolean .
+dx:needsApproval a owl:DatatypeProperty ; rdfs:domain dx:AcquisitionMethod ; rdfs:range xsd:boolean .
+dx:serviceRisk   a owl:DatatypeProperty ; rdfs:domain dx:AcquisitionMethod ; rdfs:range xsd:string .
+dx:script        a owl:DatatypeProperty ; rdfs:domain dx:AcquisitionMethod ; rdfs:range xsd:string ;
+    rdfs:comment "Reference to the script body in the versioned repository (procedural memory). The graph never copies the body: one source of truth."@en .
+dx:scriptVersion a owl:DatatypeProperty ; rdfs:domain dx:AcquisitionMethod ; rdfs:range xsd:string .
+dx:produces      a owl:ObjectProperty ; rdfs:domain dx:AcquisitionMethod ; rdfs:range optx:LogEventType .
+# A step is an entity only when it branches (rule E1: a walk passes through it).
+dx:MethodStep    a owl:Class ; rdfs:subClassOf dx:ProcedureStep .
+dx:hasStep       a owl:ObjectProperty ; rdfs:domain dx:AcquisitionMethod ; rdfs:range dx:MethodStep .
+dx:startsAt      a owl:ObjectProperty ; rdfs:domain dx:AcquisitionMethod ; rdfs:range dx:MethodStep .
+dx:stepId        a owl:DatatypeProperty ; rdfs:domain dx:MethodStep ; rdfs:range xsd:string .
+dx:runsCommand   a owl:DatatypeProperty ; rdfs:domain dx:MethodStep ; rdfs:range xsd:string .
+dx:Outcome       a owl:Class ; rdfs:comment "Reified branch of a step (P1): the outcome qualifies the edge."@en .
+dx:onOutcome     a owl:ObjectProperty ; rdfs:domain dx:MethodStep ; rdfs:range dx:Outcome .
+dx:outcomeWhen   a owl:DatatypeProperty ; rdfs:domain dx:Outcome ; rdfs:range xsd:string .
+dx:nextStep      a owl:ObjectProperty ; rdfs:domain dx:Outcome ; rdfs:range dx:MethodStep .
+dx:givesAnswer   a owl:DatatypeProperty ; rdfs:domain dx:Outcome ; rdfs:range xsd:string .
+
+dx:Expectation a owl:Class ;
+    rdfs:comment "What a fault mode predicts a check would answer (reified, P1): the check, where to run it relative to the hypothesis, the answer class and the strength. This is the 'predicted universe of evidence' for evidence that must be fetched."@en .
+dx:expects     a owl:ObjectProperty ; rdfs:domain dx:FaultMode ; rdfs:range dx:Expectation .
+dx:onCheck     a owl:ObjectProperty ; rdfs:domain dx:Expectation ; rdfs:range dx:Check .
+dx:targetFrom  a owl:DatatypeProperty ; rdfs:domain dx:Expectation ; rdfs:range xsd:string ;
+    rdfs:comment "location = the hypothesis location; about = the resource whose state the hypothesis explains (the manifestation's location)."@en .
+dx:targetRole  a owl:ObjectProperty ; rdfs:domain dx:Expectation ; rdfs:range dx:LocationRole ;
+    rdfs:comment "Named walk from that anchor to the check's target."@en .
+dx:answer      a owl:DatatypeProperty ; rdfs:domain dx:Expectation ; rdfs:range xsd:string .
+
+dx:KnownDefect a owl:Class ;
+    rdfs:comment "A defect documented against a software release (E3): its identifier, the releases it affects and the fault mode it shows as."@en .
+dx:defectId       a owl:DatatypeProperty ; rdfs:domain dx:KnownDefect ; rdfs:range xsd:string .
+dx:affectsRelease a owl:ObjectProperty ; rdfs:domain dx:KnownDefect ; rdfs:range optx:SoftwareRelease .
+dx:fixedIn        a owl:ObjectProperty ; rdfs:domain dx:KnownDefect ; rdfs:range optx:SoftwareRelease .
+dx:showsAs        a owl:ObjectProperty ; rdfs:domain dx:KnownDefect ; rdfs:range dx:FaultMode .
+dx:signature      a owl:DatatypeProperty ; rdfs:domain dx:KnownDefect ; rdfs:range xsd:string .
+
+dx:canCause a owl:ObjectProperty ; rdfs:domain optx:LogEventType ; rdfs:range dx:FaultMode ;
+    rdfs:comment "An occurrence of this type shortly before onset is a candidate cause of that mode (change correlation: a cause precedes its effect)."@en .
+dx:aboutSource a owl:ObjectProperty ; rdfs:domain dx:CompletenessDeclaration ; rdfs:range optx:OccurrenceKind ;
+    rdfs:comment "Completeness of an occurrence source: absence of a record may count as evidence only where the source is declared complete."@en .
+dx:citesRecord a owl:DatatypeProperty ; rdfs:range xsd:string ;
+    rdfs:comment "Write-back at closure (Option C, rule C1): a durable statement cites the store's identifier of the occurrence it rests on."@en .
+dx:symptomOf a owl:ObjectProperty ; rdfs:range onm:Incident .
+dx:causeOf   a owl:ObjectProperty ; rdfs:domain onm:Cause ; rdfs:range onm:Incident ;
+    rdfs:comment "A cause committed at one grade on the way to the root cause of a closed incident."@en .
+dx:conclusive a owl:DatatypeProperty ; rdfs:domain dx:Expectation ; rdfs:range xsd:boolean ;
+    rdfs:comment "true = this answer observes the cause itself (bad blocks on the storage, backup switched off), not a consequence of it. Seeing it rules out 'cause not documented'."@en .
+
+# ----------------------------------------------------------------------------
+# (5) Alignment of the three layers.  Layer 0 (onm:, RFC 9940) fixes the terms;
+#     layer 1 (optx:) and layer 2 (dx:) either specialise a term (rdfs:subClassOf)
+#     or hold the KINDS of it.  A fault mode is not a Fault: it is a documented
+#     kind of Fault, and a hypothesis asserts that a Fault of that kind occurred.
+# ----------------------------------------------------------------------------
+dx:kindOf a owl:ObjectProperty ;
+    rdfs:comment "Class-valued: the individuals of the subject class are documented KINDS of the RFC 9940 term (a vocabulary, rule E7), not instances of it."@en .
+dx:FaultMode        dx:kindOf onm:Fault .
+dx:KnownDefect      dx:kindOf onm:Cause .
+dx:CauseLink        dx:kindOf onm:Cause .
+dx:Effect           dx:kindOf onm:Symptom .
+dx:Observable       dx:kindOf onm:Characteristic .
+dx:Hypothesis       dx:kindOf onm:Problem .
+dx:Expectation      dx:kindOf onm:Symptom .
+dx:Check            dx:kindOf onm:Detection .
+dx:AcquisitionMethod dx:kindOf onm:Detection .
+optx:AlarmType      dx:kindOf onm:Alarm .
+optx:LogEventType   dx:kindOf onm:Event .
+optx:OccurrenceKind dx:kindOf onm:Occurrence .
+optx:IntentStatement dx:kindOf onm:Value .
+optx:ConfigItem     dx:kindOf onm:Characteristic .

@@ -29,7 +29,8 @@ class RpcError(Exception):
 def _summary(view: dict) -> dict:
     return {"decision": view.get("decision"), "p": view.get("leader", {}).get("p") if view.get("leader") else None,
             "nota": view.get("nota"), "causes": [(c["mode"], c["location"]) for c in
-                                                 ([view["leader"]] if view.get("decision") == "committed" and view.get("leader")
+                                                 (list(view.get("chain") or []) + [view["leader"]]
+                                                  if view.get("decision") in ("committed", "refining") and view.get("leader")
                                                   else view.get("set", []))],
             "ack": view.get("ack_status"), "ticket": view.get("ticket_no"), "priority": mapper.priority(view),
             "category": mapper.category(view), "status": view.get("status")}

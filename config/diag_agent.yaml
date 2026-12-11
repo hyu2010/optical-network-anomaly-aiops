@@ -66,7 +66,9 @@ agent:
     stall_terms: 3
     confirm_remote_h: 0.1              # a Required prediction testable by a remote check this cheap is tested before commit
   advisor: { gate_hours: 0.5, gate_p: 0.05, site_hours: 2, interrupt_hours: 1,
-             max_checks: 12, max_effort_h: 8, max_returns: 3, forward_depth: 2, forward_min_mass: 0.01 }
+             max_checks: 12, max_effort_h: 8, max_returns: 3, max_refines: 4, forward_depth: 2, forward_min_mass: 0.01 }
+  # refinement passes (doc 09 §7): lines that weigh the documented causes behind a non-root leader
+  refine_line_weights: { cause_walk: 1.0, change_correlation: 1.0, intent_state: 1.0, release_defect: 1.0, llm: 1.0 }
   proposer: { max_tool_calls: 8, max_neighbors: 30 }
   orchestrator: true
   narrator: true
@@ -79,7 +81,7 @@ substrate:
   simulator_url: http://127.0.0.1:5000
 
 memory:
-  semantic: { path: data/diag_agent/semantic.trig, kb_release: kb-2026.11.0 }
+  semantic: { path: data/diag_agent/semantic.trig, kb_release: kb-2026.12.0 }
   episodic: { path: data/diag_agent/episodes.sqlite, k: 20 }
   checkpoints: data/diag_agent/checkpoints.sqlite
 

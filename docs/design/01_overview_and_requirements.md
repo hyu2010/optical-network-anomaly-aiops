@@ -172,3 +172,15 @@ The test bed stores labels beside observations. The `diag_agent` substrate enfor
 - Writing to the network: resolution is advised and verified, never executed (doc 06 §6).
 - GNN specialists. The `ml/` work in the simulator could later join as tempered likelihood terms (doc 04 §7.6), but it is not required.
 - Learning prompts or procedures automatically. Candidate procedures are queued for human review (doc 02 §6.3).
+
+## 7. Extension: non-physical faults (December 2026)
+
+A second iteration extends the agent to faults of configuration, element software and management systems. It adds three requirements:
+
+| Req. | Requirement | Where |
+|---|---|---|
+| R-8 | Diagnose a non-physical fault whose symptom has several likely causes, through a multi-step procedure in which each observable is winnowed and new hypotheses are generated on the fly | 08, 09 §7 |
+| R-9 | Hold alarms and other occurrences outside the knowledge graph and bind them by the application (Option C of *Entities, Attributes and the Walks of Diagnosis*); hold the know-how in the graph and in tools | 09 §2–§6 |
+| R-10 | A GUI that shows the diagnosis procedure step by step and the knowledge graph in its layers | 10 |
+
+Two points of §5 and §6 change. The test bed now has a **management plane** (doc 09 §8): devices and a controller that can be read, through read-only acquisition methods, for evidence that is not in the alarm stream. The ground-truth hygiene of §5.3 extends to it: the agent never reads the management tables directly and never reads `mgmt_labels`. Writing to the network remains out of scope: every method is read-only.
