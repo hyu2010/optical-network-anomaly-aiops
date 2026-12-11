@@ -82,8 +82,26 @@ Each notification has a cause:
 
 Every payload is validated against the `ietf-incident` YANG module, which is extracted from `references/draft-ietf-nmop-network-incident-yang-20.txt`, before it is stored.
 
-## 2.4 Next steps
+## 2.4 Two more things to try
+
+**A non-physical fault.** A trail-trace mismatch at C whose root cause is a software defect on B. The agent reads the devices over read-only sessions, refines its hypotheses three times and commits `SW_DB_BACKUP_STALL @ B.SCC`:
+
+```bash
+.venv/bin/python -m diag_agent kb build --force      # once, if semantic memory predates kb-2026.12.0
+.venv/bin/python -m diag_agent replay --scenario tests/diag_agent/scenarios/stale_restore_b.yaml --no-learn
+```
+
+**The GUI.** Watch either diagnosis step by step, with each step's walk drawn on the three-layer knowledge graph:
+
+```bash
+.venv/bin/python -m diag_agent serve                 # then open http://127.0.0.1:8040/ui/
+```
+
+Choose a scenario under **Replay**, press **Run**, then **▶ play**. Both are described in [The GUI and the non-physical test case](10-gui-and-non-physical-faults.md).
+
+## 2.5 Next steps
 
 - Watch the reasoning step by step with `--step` ([Replay and step-through](03-replay-and-step-through.md)).
 - Serve the incident over RESTCONF and SSE with `serve` ([Incident Server](05-incident-server.md)).
+- Run the other planted causes of the non-physical case, and explore the knowledge graph in the GUI ([guide 10](10-gui-and-non-physical-faults.md)).
 - Score the agent on the other fault types with `score` ([Testing and scoring](07-testing-and-scoring.md)).
