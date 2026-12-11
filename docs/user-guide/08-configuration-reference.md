@@ -97,7 +97,7 @@ Settings are loaded with this precedence (highest first):
 | `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` | Overrides for the `deepseek` profile |
 | `FMA_NO_LLM=1` | Same as `--no-llm` |
 | `FMA_YANG_DIR`, `FMA_INCIDENTS_DB` | Topology and live incidents database |
-| `DIAG_LIVE_LLM=1` | Enable the live LLM pytest marks |
+| `DIAG_LIVE_LLM=1` | Opt in to the pytest tests that call the real LLM endpoint (`-m live`). Read only by the tests; unset or any other value skips them. See guide 7 §7.1. |
 | `DIAG__...` | Nested YAML override (for example `DIAG__AGENT__LEDGER__COMMIT_P=0.85`) |
 
 ## 8.6 Keys added for non-physical faults

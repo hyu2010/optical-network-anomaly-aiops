@@ -15,17 +15,46 @@ From the repository root:
 | `test_variants.py` | All 12 labelled variants: no wrong commit, accuracy floor, KB conformance of the fibre cut |
 | `test_incident_api.py` | RESTCONF data, RPC errors, tree and ledger HTTP endpoints |
 | `test_ownership.py` | Each LangGraph node writes only the state slots it owns |
-| `test_live_llm.py` | Live endpoint smoke test (skipped by default) |
+| `test_nonphysical.py` | Acceptance criteria B1–B12 of design document 08, the seven planted causes, the unreachable-device cases, the acquisition walk |
+| `test_live_llm.py` | Three tests against the real LLM endpoint (skipped unless `DIAG_LIVE_LLM=1`) |
 
-A healthy offline run reports `32 passed, 2 skipped` in about 30 s. The two skipped tests need `DIAG_LIVE_LLM=1` and a key in `.env`.
+A healthy offline run reports `55 passed, 3 skipped` in about 90 s. The three skipped tests are the live LLM tests.
 
-### Live LLM tests
+### Live LLM tests: `DIAG_LIVE_LLM=1`
+
+Every other test is offline: it runs without an LLM or from the recorded cassette. The tests in `test_live_llm.py` call the real endpoint, so they cost tokens and need network access. They are therefore **opt-in**: they run only when the environment variable `DIAG_LIVE_LLM` is set to exactly `1`.
 
 ```bash
+# all three live tests
 DIAG_LIVE_LLM=1 .venv/bin/python -m pytest -q -m live
+
+# one of them
+DIAG_LIVE_LLM=1 .venv/bin/python -m pytest -q tests/diag_agent/test_live_llm.py::test_live_stale_restore
 ```
 
-This sends one tiny JSON request and re-runs the fibre-cut scenario against the live endpoint. The key is never printed. Expect about 30–40 s.
+| Test | What it does | LLM calls | Time |
+|---|---|---|---|
+| `test_live_endpoint_answers_json` | Sends one tiny JSON request; checks the reply and that the key is not in it | 1 | 1–2 s |
+| `test_live_fibre_cut` | Runs the fibre-cut scenario with the LLM proposer, orchestrator and narrator; must commit `FIBRE_CUT @ span_OMS3_BC` | about 5 (about 15k tokens) | 20–40 s |
+| `test_live_stale_restore` | Runs the non-physical scenario with the LLM proposer and refiner; must commit `SW_DB_BACKUP_STALL @ B.SCC` with the full chain; checks that the refiner weighed only candidates reached by the cause walk, and that no key or credentials reference is in the tree | about 12 (about 21k tokens) | 1.5–2 min |
+
+How the switch behaves:
+
+| Situation | Result |
+|---|---|
+| `DIAG_LIVE_LLM` unset, or any value other than `1` | The three tests are **skipped** ("set DIAG_LIVE_LLM=1 to call the real endpoint"). This is the default, including in a plain `pytest -q`. |
+| `DIAG_LIVE_LLM=1`, but no endpoint, model or key configured | Skipped ("no LLM endpoint configured in .env") |
+| `DIAG_LIVE_LLM=1` and an endpoint configured | The tests run against it |
+| `-m live` without `DIAG_LIVE_LLM=1` | Selects the three tests, and all three are skipped |
+| `-m "not live"` | Deselects them altogether |
+
+Things to know:
+
+- **Which endpoint.** The tests use the profile selected by `llm.profile` in `config/diag_agent.yaml` (default `env`), that is, `VLLM_API_BASE`, `VLLM_MODEL` and `VLLM_API_KEY` from `.env` (guide 4). To test another profile, override it for the run: `DIAG__LLM__PROFILE=local_vllm DIAG_LIVE_LLM=1 … pytest -m live`.
+- **No cache.** The live tests run with the LLM cache off: every run makes real calls, and nothing is written to the cassette or to `data/diag_agent/llm_cache.sqlite`. They do not repair a stale cassette; for that, see the end of §7.6.
+- **The key is never printed.** It is read from `.env` by the settings loader, redacted in every log line, and the tests assert that it does not appear in a reply or in the diagnosis tree.
+- **Answers vary.** A live model is not deterministic, so the tests assert the committed cause and the guardrails, not probabilities. The ledger, not the LLM, decides: both scenarios commit the same cause with and without an LLM.
+- **It only affects pytest.** `DIAG_LIVE_LLM` is not read by `replay`, `score` or `serve`. Those use the LLM whenever a profile is configured, unless `--no-llm` or `FMA_NO_LLM=1` is given. `llm-check` is the quickest way to see whether the endpoint answers at all.
 
 ## 7.2 Score many incidents
 

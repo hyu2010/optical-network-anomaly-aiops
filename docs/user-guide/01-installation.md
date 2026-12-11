@@ -70,7 +70,7 @@ Use `kb build --force` after editing a TTL file under `diag_agent/semantic_memor
 .venv/bin/python -m pytest -q
 ```
 
-This runs the unit tests, the fibre-cut acceptance test (both without an LLM and from the recorded LLM cassette), the variants, the Incident Server API test and the ownership test. It takes about 30 s and needs no network access. A healthy installation reports `32 passed, 2 skipped`. The two skipped tests call a real LLM; see [Testing](07-testing-and-scoring.md#live-llm-tests).
+This runs the unit tests, the fibre-cut acceptance test (both without an LLM and from the recorded LLM cassette), the variants, the non-physical test case, the Incident Server API test and the ownership test. It takes about 90 s and needs no network access. A healthy installation reports `55 passed, 3 skipped`. The three skipped tests call a real LLM and run only with `DIAG_LIVE_LLM=1`; see [Testing](07-testing-and-scoring.md#live-llm-tests-diag_live_llm1).
 
 ## 1.5 Optional: the LLM key
 

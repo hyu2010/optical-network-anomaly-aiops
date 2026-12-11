@@ -5,6 +5,7 @@ Run everything from the repository root with the project venv.
 | Task | Command |
 |---|---|
 | Tests | `.venv/bin/python -m pytest -q` (about 90 s) |
+| Live LLM tests (opt-in, cost tokens) | `DIAG_LIVE_LLM=1 .venv/bin/python -m pytest -q -m live` (about 2 min, about 18 calls; skipped without the variable) |
 | Rebuild semantic memory | `.venv/bin/python -m diag_agent kb build --force` — needed after any change under `diag_agent/semantic_memory/`, to a method script in `diag_agent/procedural_memory/grounding/methods/`, or to `data/yang/*.json` |
 | Fibre-cut demo | `.venv/bin/python -m diag_agent replay --scenario tests/diag_agent/scenarios/fiber_cut_oms3.yaml --no-learn` |
 | Non-physical demo | `.venv/bin/python -m diag_agent replay --scenario tests/diag_agent/scenarios/stale_restore_b.yaml --no-learn` |

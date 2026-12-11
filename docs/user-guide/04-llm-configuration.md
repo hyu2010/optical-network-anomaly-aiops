@@ -94,6 +94,8 @@ rm tests/diag_agent/cassettes/fiber_cut_oms3.sqlite
 
 One fibre-cut run makes about 5 LLM calls (about 17k tokens) and takes about 30–40 s with `deepseek-v4-flash`.
 
+To test the configured endpoint end to end with pytest, set `DIAG_LIVE_LLM=1` (guide 7 §7.1). Those tests make real, uncached calls.
+
 ## 4.4 Running without an LLM
 
 ```bash
