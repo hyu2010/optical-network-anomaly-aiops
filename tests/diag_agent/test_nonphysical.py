@@ -245,3 +245,31 @@ def test_kg_walk_reaches_the_method(sem):
     assert not sem.sparql("SELECT ?x WHERE { ?x a optx:AlarmInstance }")       # Option C: no occurrence in the map
     assert sem.intent("B.OTU.line_to_C", "tx-sapi", "2026-12-01T00:00:00Z")["value"] != \
         sem.intent("B.OTU.line_to_C", "tx-sapi", "2026-12-10T09:30:00Z")["value"]
+
+
+@pytest.mark.parametrize("incident, job", [(61, "job-8841 (kind: audit)"), (69, "job-8841 (kind: template-apply)")])
+def test_refiner_prompt_keeps_findings_apart_from_context(settings, tmp_path, monkeypatch, incident, job):
+    """The refiner is told what was measured, what merely happened nearby, and what nobody has checked yet."""
+    from diag_agent.procedural_memory.reasoning.lines import llm_refiner
+    prompts = []
+
+    class Stub:
+        def available(self, role):
+            return True
+
+        def chat(self, role, messages, **kw):
+            prompts.append(messages[0]["content"])
+            return {"content": '{"candidates": [], "nota": 1.0}'}
+
+    orig = llm_refiner.run
+    monkeypatch.setattr(llm_refiner, "run", lambda sem, llm, *a: orig(sem, Stub(), *a))
+    agent, _ = _run(settings, tmp_path, incident=incident)
+    agent.close()
+    assert "{" not in prompts[1].split("Rules:")[0]              # every slot is filled
+    findings, rest = prompts[1].split("Findings (")[1].split("Context (")
+    context, unchecked = rest.split("Rules:")[0].split("Not checked yet")
+    assert "CHK_OH_READ(B.OTU.line_to_C): tx-differs" in findings
+    assert "session of" not in findings and "job-8841" not in findings
+    assert "session of noc-ops2 on B" in context and job in context and "CHK_" not in context
+    assert "CHK_CHANGE_LOG(B.OTU.line_to_C)" in unchecked and "CHK_SYSLOG_SEARCH(B)" in unchecked
+    assert "CHK_OH_READ" not in unchecked

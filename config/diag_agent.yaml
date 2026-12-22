@@ -6,7 +6,7 @@
 llm:
   profile: ${DIAG_LLM_PROFILE:-env}          # env | deepseek | local_vllm | ollama | none
   roles:
-    proposer:     { temperature: 0.2, max_tokens: 2000 }
+    proposer:     { temperature: 0.2, max_tokens: 8000 }   # also the refiner; reasoning tokens count against it
     orchestrator: { temperature: 0.0, max_tokens: 400 }
     narrator:     { temperature: 0.3, max_tokens: 800 }
     interface:    { temperature: 0.3, max_tokens: 800, profile: null }

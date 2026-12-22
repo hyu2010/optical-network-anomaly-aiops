@@ -48,6 +48,8 @@ rm tests/diag_agent/cassettes/fiber_cut_oms3.sqlite   # or the cache you use
 .venv/bin/python -m diag_agent replay --scenario tests/diag_agent/scenarios/fiber_cut_oms3.yaml --cache-mode read_write
 ```
 
+Then set `llm.cache.recorded` in the scenario file to the model and the proposer `max_tokens` used. They are part of the cassette key.
+
 ## The LLM is unreachable
 
 ```text
@@ -55,6 +57,15 @@ LLMUnavailable: ...
 ```
 
 or `llm-check` prints `LLM not configured`.
+
+The run continues without the LLM, so check the error text on the `generate[llm]` node of the tree (`--tree-view trace`). Common causes:
+
+| Error text | Cause |
+|---|---|
+| `400 …` with a message about the model name | `VLLM_MODEL` is not a name this endpoint accepts |
+| `402 … Insufficient Balance` | The account has no credit left |
+| `429 … Too many requests` | Too many calls at once for the account |
+| `LengthFinishReasonError` | The reply reached `max_tokens`; raise it for the role |
 
 1. Check that `.env` exists and that `VLLM_API_BASE`, `VLLM_MODEL` and `VLLM_API_KEY` are set.
 2. Run `.venv/bin/python -m diag_agent llm-check` (the key is shown as `***`).

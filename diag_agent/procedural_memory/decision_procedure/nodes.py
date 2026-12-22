@@ -97,12 +97,17 @@ def case_facts(acq_obs: list[dict]) -> dict:
     return facts
 
 
-def evidence_lines(acq_obs: list[dict], context: list[dict]) -> list[str]:
-    """Parsed evidence in words (for the LLM refiner and the narration): never raw device output."""
-    out = [f"{o['check_id']}({o['target']}): {o['answer']['class']} — {o['answer']['detail']}" for o in acq_obs]
+def finding_lines(acq_obs: list[dict]) -> list[str]:
+    """What was measured, in words (for the LLM refiner): parsed answers, never raw device output."""
+    return [f"{o['check_id']}({o['target']}): {o['answer']['class']} — {o['answer']['detail']}" for o in acq_obs]
+
+
+def context_lines(context: list[dict]) -> list[str]:
+    """Events near onset, in words (for the LLM refiner).  Neutral: whether one changed anything is not known here."""
+    out = []
     for c in context:
         a = c.get("attrs") or {}
-        what = f"session of {a.get('user')}" if c["type"] == "SESSION" else f"controller {a.get('kind')} {a.get('job')}"
+        what = f"session of {a.get('user')}" if c["type"] == "SESSION" else f"controller job {a.get('job')} (kind: {a.get('kind')})"
         out.append(f"{what} on {c['entity']} at {c['t_s']:+.0f} s relative to the incident base time")
     return out
 
@@ -827,8 +832,10 @@ class Nodes:
         res["intent_state"] = R.intent_state(d.sem, children, g["acq_obs"])
         res["release_defect"] = R.release_defect(d.sem, children, facts["releases"])
         if "llm" in d.cfg["lines"]:
-            res["llm"] = llm_refiner.run(d.sem, d.llm, parent, children,
-                                         evidence_lines(g["acq_obs"], state.get("context") or []))
+            unchecked = sorted({f"{e['check']}({e['target']})" for ch in children.values()
+                                for e in A.expectations(d.sem, ch)} - set(g["done"]))
+            res["llm"] = llm_refiner.run(d.sem, d.llm, parent, children, finding_lines(g["acq_obs"]),
+                                         context_lines(state.get("context") or []), unchecked)
         pl = R.pool(res, d.cfg.get("refine_line_weights", {}), complete=pm["refinement_complete"])
         budget = dict(state.get("budget") or {})
         budget["refines"] = budget.get("refines", 0) + 1

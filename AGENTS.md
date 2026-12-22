@@ -16,7 +16,7 @@ Run everything from the repository root with the project venv.
 Things to know:
 
 - `replay` without `--no-learn` writes to `data/diag_agent/episodes.sqlite` and `incidents.sqlite` (git-ignored runtime stores). Use `--no-learn --store /tmp/x.sqlite` for experiments.
-- The LLM cassette `tests/diag_agent/cassettes/fiber_cut_oms3.sqlite` is keyed on the full prompt. Changing `prompts/proposer.v1.md` or anything the first-pass tools return invalidates it; re-record with `--cache-mode read_write` (needs the key in `.env`).
+- The LLM cassette `tests/diag_agent/cassettes/fiber_cut_oms3.sqlite` is keyed on the full prompt. Changing `prompts/proposer.v1.md` or anything the first-pass tools return invalidates it; re-record with `--cache-mode read_write` (needs the key in `.env`) and update `llm.cache.recorded` in the scenario file.
 - Refinement-only fault modes (`dx:refinementOnly true`) are excluded from `sem.modes()`; use `sem.mode(id)` / `sem.all_modes()`.
 - In method YAML, do not use the key `on` (YAML reads it as a boolean); branches are under `branches`.
 - Design docs: `docs/design/` (08 non-physical test case, 09 knowledge graph and Option C, 10 GUI).

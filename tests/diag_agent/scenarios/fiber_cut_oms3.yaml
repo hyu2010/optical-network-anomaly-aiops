@@ -3,7 +3,12 @@ incident_db: tests/diag_agent/fixtures/fiber_cut_oms3.db
 raw_incident_id: 42
 view: raw
 ppe_access: on_demand
-llm: { profile: env, cache: { mode: read_only, path: tests/diag_agent/cassettes/fiber_cut_oms3.sqlite } }
+llm:
+  profile: env
+  cache:
+    mode: read_only
+    path: tests/diag_agent/cassettes/fiber_cut_oms3.sqlite
+    recorded: { model: deepseek-v4-flash, proposer_max_tokens: 2000 }   # part of the cassette key; used in read_only mode only
 episodic: tests/diag_agent/fixtures/episodes_warm.sqlite
 client_script:                      # the OSS side, driven by the replay clock
   - { at: "+40s",       rpc: incident-diagnose,    input: { ticket-no: TT-20261102-0042 } }

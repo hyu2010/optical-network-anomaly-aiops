@@ -210,6 +210,11 @@ def build_llm(settings: Settings, opts: RunOptions | None = None):
     sc_cache = ((opts.scenario if opts else {}).get("llm") or {}).get("cache") or {}
     mode = (opts.cache_mode if opts else None) or sc_cache.get("mode") or settings.get("llm.cache.mode", "read_write")
     path = (opts.cache_path if opts else None) or sc_cache.get("path") or str(settings.path("llm.cache.path"))
+    recorded = sc_cache.get("recorded")
+    if recorded and mode == "read_only" and not opts.cache_path:
+        # the cassette is keyed on these: look answers up as they were recorded, whatever .env and the config say now
+        settings = settings.with_overrides(**{f"llm.profiles.{settings.llm_profile_name}.model": recorded.get("model"),
+                                              "llm.roles.proposer.max_tokens": recorded.get("proposer_max_tokens")})
     enabled = settings.get("llm.cache.enabled", True) and mode != "off"
     cache = LLMCache(path, mode) if enabled else None
     return OpenAICompatProvider(settings, cache)

@@ -15,10 +15,10 @@ From the repository root:
 | `test_variants.py` | All 12 labelled variants: no wrong commit, accuracy floor, KB conformance of the fibre cut |
 | `test_incident_api.py` | RESTCONF data, RPC errors, tree and ledger HTTP endpoints |
 | `test_ownership.py` | Each LangGraph node writes only the state slots it owns |
-| `test_nonphysical.py` | Acceptance criteria B1–B12 of design document 08, the seven planted causes, the unreachable-device cases, the acquisition walk |
+| `test_nonphysical.py` | Acceptance criteria B1–B12 of design document 08, the seven planted causes, the unreachable-device cases, the acquisition walk, the sections of the refiner prompt |
 | `test_live_llm.py` | Three tests against the real LLM endpoint (skipped unless `DIAG_LIVE_LLM=1`) |
 
-A healthy offline run reports `55 passed, 3 skipped` in about 90 s. The three skipped tests are the live LLM tests.
+A healthy offline run reports `57 passed, 3 skipped` in about 90 s. The three skipped tests are the live LLM tests.
 
 ### Live LLM tests: `DIAG_LIVE_LLM=1`
 
@@ -36,7 +36,7 @@ DIAG_LIVE_LLM=1 .venv/bin/python -m pytest -q tests/diag_agent/test_live_llm.py:
 |---|---|---|---|
 | `test_live_endpoint_answers_json` | Sends one tiny JSON request; checks the reply and that the key is not in it | 1 | 1–2 s |
 | `test_live_fibre_cut` | Runs the fibre-cut scenario with the LLM proposer, orchestrator and narrator; must commit `FIBRE_CUT @ span_OMS3_BC` | about 5 (about 15k tokens) | 20–40 s |
-| `test_live_stale_restore` | Runs the non-physical scenario with the LLM proposer and refiner; must commit `SW_DB_BACKUP_STALL @ B.SCC` with the full chain; checks that the refiner weighed only candidates reached by the cause walk, and that no key or credentials reference is in the tree | about 12 (about 21k tokens) | 1.5–2 min |
+| `test_live_stale_restore` | Runs the non-physical scenario with the LLM proposer and refiner; must commit `SW_DB_BACKUP_STALL @ B.SCC` with the full chain; checks that the refiner weighed only candidates reached by the cause walk, and that no key or credentials reference is in the tree | about 12 (21k tokens or more) | 1.5–3 min |
 
 How the switch behaves:
 
@@ -150,7 +150,7 @@ The analogy line retrieves the top-k episodes by weighted Jaccard similarity of 
 .venv/bin/python -m pytest tests/diag_agent/test_nonphysical.py -q
 ```
 
-See [guide 10](10-gui-and-non-physical-faults.md). After changing a prompt or the first-pass knowledge, re-record the fibre-cut LLM cassette, or `test_a4` fails with a cassette miss:
+See [guide 10](10-gui-and-non-physical-faults.md). After changing a prompt or the first-pass knowledge, re-record the fibre-cut LLM cassette, or `test_a4` fails with a cassette miss. Then update `llm.cache.recorded` in the scenario file (guide 4 §4.3). Changing only `.env` or `max_tokens` needs no re-recording:
 
 ```bash
 .venv/bin/python -m diag_agent replay --scenario tests/diag_agent/scenarios/fiber_cut_oms3.yaml --cache-mode read_write --no-learn --store /tmp/c.sqlite

@@ -384,7 +384,19 @@ All seven commit the planted root cause and the whole chain. Three further cases
 | D unreachable | The population check finds the signature on B only and is declined. The agent commits the mechanism, `CFG_REVERT_ON_RESET @ B` (cause not determined). |
 | No management plane (`device_access: false`, or fixture `variants.db` #15) | Unchanged behaviour: `CONFIG_MISMATCH @ C.OTU.line_from_B`, no check. |
 
-With an LLM (`--llm-profile env`, DeepSeek), the refiner line joins the pool. In refinement 2 it weighed the controller .55 and the operator .35, following the red herrings; the change log refuted both and the run committed the same chain at P .982.
+With an LLM (`--llm-profile env`), the refiner line joins the pool. In an early run with prompt v1 it weighed the controller .55 and the operator .35 in refinement 2, following the red herrings; the change log refuted both and the run committed the same chain at P .982.
+
+**Refiner prompt v3 (22 December 2026).** Prompt v1 listed the session and the audit job as "evidence" next to the device readings. v3 keeps findings, context and checks not run yet apart, and asks what kind of event occurred, not only when. Mean weights in refinement 2, `DeepSeek-V4.1-Flash-1214`, 8000-token limit, 20 replies per prompt for the first group and 10 for the others:
+
+| Incidents | Candidate | v1 | v3 |
+|---|---|---|---|
+| 61, 63, 65, 67, 73 (identical prompt) | `CTRL_MISPROVISION` (the job is a read-only audit) | .44 | .12 |
+| | `CFG_MANUAL_CHANGE` | .43 | .59 |
+| | `CFG_REVERT_ON_RESET` | .11 | .19 |
+| 69 | `CTRL_MISPROVISION` (true) | .73 | .64 |
+| 71 | `CFG_MANUAL_CHANGE` (true) | .74 | .69 |
+
+v3 discounts the audit and still ranks the true cause first in every reply for 69 and 71. In the first group the operator session now leads in 19 of 20 replies, which is right only for 67. This is a better-informed LLM line, not a better diagnosis: the committed cause was already correct with v1 and without an LLM. With v3, one full live run of incident 61 committed the same chain; checks, effort and probability were not compared. The rule was written after seeing these scenarios and has not been tried on others.
 
 ## 9. Acceptance criteria
 
@@ -413,4 +425,6 @@ The fibre-cut tests and the twelve physical variants are unchanged (9/12 commits
 - **The shares and residuals are hand-set.** With them, the far end leads from refinement 1 (.686) because change correlation finds activity on B. Without the two red herrings the near and far ends start nearly level.
 - **Refinement 1 is silent.** It is not reported to the client, because `CONFIG_MISMATCH` at C is a class and not an actionable cause.
 - **`T_pop` at −4 carries the commit.** It is a judgement: weaker than a direct read, stronger than a missing Expected item. With D unreachable the agent correctly stops at the mechanism.
+- **Refinement 2 cannot be decided by the LLM.** Incidents 61, 63, 65, 67 and 73 give the refiner the same prompt although the operator is the cause in 67 and the restore in the others. The planted operator and controller faults also put back the earlier intended value, so that value does not point to a restore here. Only the change log separates them; how often the LLM ranks the true mechanism first is therefore a weak measure.
+- **The knowledge graph is sufficient by construction.** Every cause, prediction and method is documented, so these scenarios cannot show whether an LLM adds value.
 - **The mock devices are static after onset.** The repair is scripted; the agent does not re-read the overhead after it.

@@ -138,7 +138,7 @@ Table 1 of the note lists the walks of diagnosis. This table gives each walk's p
 
 Every walk records the edges it followed. They are stored on the tree nodes (`detail.walk`), which is how the GUI can replay the walk of each step on the graph, and how a client can check that a proposed cause was *reached* and not invented.
 
-**The LLM is guarded by the walk, as before.** In a refinement pass the LLM line (`lines/llm_refiner.py`, prompt `refiner.v1.md`) may weigh only the candidates the cause walk reached. A key it invents is rejected, its mass goes to the residual, and a `pruned` node records it. It sees parsed evidence, never raw device output, and never the ledger. It cannot issue a command: commands exist only as scripts of catalogued methods.
+**The LLM is guarded by the walk, as before.** In a refinement pass the LLM line (`lines/llm_refiner.py`, prompt `refiner.v3.md`) may weigh only the candidates the cause walk reached. A key it invents is rejected, its mass goes to the residual, and a `pruned` node records it. It sees parsed evidence, never raw device output, and never the ledger. The prompt keeps findings (device readings) apart from context (sessions and jobs near onset, not yet checked for whether they changed the affected resource), and lists the checks not run yet as unknown. It cannot issue a command: commands exist only as scripts of catalogued methods.
 
 ## 6. Where know-how lives
 
@@ -265,7 +265,7 @@ diag_agent/
   procedural_memory/reasoning/
     acq.py                                expectations, T_check / T_occ / T_pop
     lines/refine.py  lines/llm_refiner.py the refinement lines
-  procedural_memory/prompts/refiner.v1.md
+  procedural_memory/prompts/refiner.v3.md
   semantic_memory/
     ontology/optx-optical.ttl  dx-diagnosis.ttl     schema additions (layers 1 and 2)
     kb/kb-nonphysical.ttl                           modes, cause links, checks, observables, methods, event types

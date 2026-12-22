@@ -4,7 +4,9 @@ The cause walk has already reached the candidates over the knowledge graph.
 The LLM may weigh only those: a key it invents is rejected, its mass goes to
 the residual and a `pruned` node records it.  It sees the documented
 expectations of each candidate and the parsed evidence held so far, never
-the ledger and never raw device output.
+the ledger and never raw device output.  Findings (device readings) are kept
+apart from context (events near onset that are not known to have changed
+anything), and the checks not run yet are listed as unknown.
 """
 
 from __future__ import annotations
@@ -16,10 +18,15 @@ from typing import Any
 from ...llm.cache import CassetteMiss
 from ...llm.provider import LLMUnavailable, parse_json
 
-PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "refiner.v1.md"
+PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "refiner.v3.md"
 
 
-def run(sem, llm, parent: dict, children: dict[str, dict], evidence: list[str]) -> dict[str, Any]:
+def _bullets(lines: list[str]) -> str:
+    return "\n".join(f"- {x}" for x in lines) or "- none"
+
+
+def run(sem, llm, parent: dict, children: dict[str, dict], findings: list[str], context: list[str],
+        unchecked: list[str]) -> dict[str, Any]:
     base = {"line": "llm", "dist": {}, "hyps": {}, "pruned": [], "residual": 1.0}
     if llm is None or not llm.available("proposer") or not children:
         return dict(base, status="abstain", detail={"reason": "no LLM configured"})
@@ -31,7 +38,9 @@ def run(sem, llm, parent: dict, children: dict[str, dict], evidence: list[str]) 
     prompt = (PROMPT.read_text()
               .replace("{leader}", f"{sem.mode(parent['mode'])['label']} at {parent['location']}")
               .replace("{candidates}", "\n".join(cand))
-              .replace("{evidence}", "\n".join(f"- {e}" for e in evidence) or "- none yet"))
+              .replace("{findings}", _bullets(findings))
+              .replace("{context}", _bullets(context))
+              .replace("{unchecked}", _bullets(unchecked)))
     try:
         resp = llm.chat("proposer", [{"role": "user", "content": prompt}], json_mode=True)
         out = parse_json(resp.get("content") or "")

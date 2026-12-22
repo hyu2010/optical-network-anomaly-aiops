@@ -51,7 +51,9 @@ The `llm.profile` setting selects one of these profiles. Set it in the YAML, wit
 | `ollama` | `http://localhost:11434/v1` | Model `qwen3:8b`, with prompted tool calls |
 | `none` | – | No LLM (the same as `--no-llm`) |
 
-Per-role parameters (temperature, max_tokens) are under `llm.roles` in the YAML.
+Per-role parameters (temperature, max_tokens) are under `llm.roles` in the YAML. The refiner uses the `proposer` parameters. For a reasoning model `max_tokens` covers the reasoning too: a reply that reaches the limit is lost and the LLM line abstains. The default of 8000 leaves room for this; 2000 cut off about half of the refiner's replies with `DeepSeek-V4.1-Flash-1214`.
+
+`VLLM_MODEL` must be spelled exactly as the endpoint lists it, including any prefix (for example `deepseek-ai/DeepSeek-V4.1-Flash-1214`). A wrong name does not stop a run: every LLM call fails and the agent continues without the LLM. Run `llm-check` after changing `.env`.
 
 ### Using a local vLLM
 
@@ -81,7 +83,7 @@ Each LLM request is keyed by a hash of the model, the role, the messages, the to
 | `read_only` (scenario default) | Never calls the network. A cache miss makes the LLM line abstain (`CassetteMiss`), and the run continues without it. |
 | `off` | Always calls the endpoint and records nothing |
 
-The default cassette is `data/diag_agent/llm_cache.sqlite`. The fibre-cut scenario uses its own committed cassette, `tests/diag_agent/cassettes/fiber_cut_oms3.sqlite`, in `read_only` mode. This makes the acceptance test deterministic and lets it run offline.
+The default cassette is `data/diag_agent/llm_cache.sqlite`. The fibre-cut scenario uses its own committed cassette, `tests/diag_agent/cassettes/fiber_cut_oms3.sqlite`, in `read_only` mode. This makes the acceptance test deterministic and lets it run offline. The scenario's `cache.recorded` entry names the model and the proposer token limit the answers were recorded with; in `read_only` mode they replace the configured ones, so changing `.env` or the limit does not invalidate the cassette. Live runs ignore the entry.
 
 ### Re-recording the scenario cassette
 
@@ -91,6 +93,8 @@ After changing a prompt, the knowledge base or the frame logic, the recorded req
 rm tests/diag_agent/cassettes/fiber_cut_oms3.sqlite
 .venv/bin/python -m diag_agent replay --scenario tests/diag_agent/scenarios/fiber_cut_oms3.yaml --cache-mode read_write
 ```
+
+Then set `llm.cache.recorded` in the scenario file to the model and the proposer `max_tokens` you recorded with.
 
 One fibre-cut run makes about 5 LLM calls (about 17k tokens) and takes about 30–40 s with `deepseek-v4-flash`.
 
