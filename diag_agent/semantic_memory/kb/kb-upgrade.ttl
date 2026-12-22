@@ -1,0 +1,185 @@
+@prefix optx: <https://optical-aiops.example/ns/optical#> .
+@prefix dx:   <https://optical-aiops.example/ns/diagnosis#> .
+@prefix kb:   <https://optical-aiops.example/kb#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+# ============================================================================
+#  kb: — a host software upgrade that is rolled back.
+#  DELIBERATELY INCOMPLETE: for UPG_HOST_SERVICE_FAIL (the product host itself
+#  reports that service start failed) no cause is documented here.  The test
+#  case that measures the agent's behaviour in that situation supplies the
+#  missing causes as an overlay for its control runs.  Do not add them here.
+# ============================================================================
+
+# ---------------------------------------------------------------------------- alarm types
+kb:AT_SWDL_UPGRADE_FAIL a optx:AlarmType ; optx:alarmName "SWDL_UPGRADE_FAIL" ; optx:alarmLayer optx:EQUIPMENT ;
+    optx:indicatesCondition optx:SoftwareUpgradeFailed ; dx:possibleCause kb:UPGRADE_ROLLED_BACK .
+
+# ---------------------------------------------------------------------------- fault modes
+kb:UPGRADE_ROLLED_BACK a dx:FaultMode ; rdfs:label "Host software upgrade failed and was rolled back"@en ;
+    dx:nature dx:Configuration ; dx:appliesTo optx:SCCBoard ; dx:baseRatePerYear 0.05 ;
+    dx:grade dx:Manifestation ; dx:faultClass "element-software" ; dx:refinementComplete false ;
+    dx:hasEffect [ dx:predictsCondition optx:SoftwareUpgradeFailed ; dx:atRole kb:SELF ; dx:inLayer optx:EQUIPMENT ;
+                   dx:strength dx:Required ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:software-upgrade-failure" ;
+    dx:incidentCategory "ietf-incident:device-software" ;
+    dx:resolveAdvice "The upgrade on {location} was rolled back: find the reason in the upgrade logs before trying again."@en .
+
+kb:UPG_FTP_SERVER a dx:FaultMode ; rdfs:label "Package copy failed: file download from the FTP server failed"@en ;
+    dx:nature dx:Configuration ; dx:appliesTo optx:NetworkElement ; dx:baseRatePerYear 0.01 ; dx:refinementOnly true ;
+    dx:grade dx:Root ; dx:faultClass "management-system" ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_UPGRADE_LOG ; dx:targetFrom "location" ; dx:targetRole kb:SELF ;
+                 dx:answer "download-fail" ; dx:strength dx:Required ; dx:conclusive true ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:software-upgrade-failure" ;
+    dx:incidentCategory "ietf-incident:device-software" ;
+    dx:resolveAdvice "Check the FTP server configuration and the FTP service of {location}, then retry the upgrade."@en .
+
+kb:UPG_SIGNATURE_FAIL a dx:FaultMode ; rdfs:label "Package copy failed: digital signature missing or wrong"@en ;
+    dx:nature dx:Configuration ; dx:appliesTo optx:NetworkElement ; dx:baseRatePerYear 0.005 ; dx:refinementOnly true ;
+    dx:grade dx:Root ; dx:faultClass "management-system" ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_UPGRADE_LOG ; dx:targetFrom "location" ; dx:targetRole kb:SELF ;
+                 dx:answer "signature-fail" ; dx:strength dx:Required ; dx:conclusive true ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:software-upgrade-failure" ;
+    dx:incidentCategory "ietf-incident:device-software" ;
+    dx:resolveAdvice "Replace the package loaded on {location} with a correctly signed one."@en .
+
+kb:UPG_BOARD_OFFLINE a dx:FaultMode ; rdfs:label "Package distribution failed: a board was offline"@en ;
+    dx:nature dx:Equipment ; dx:appliesTo optx:NetworkElement ; dx:baseRatePerYear 0.008 ; dx:refinementOnly true ;
+    dx:grade dx:Root ; dx:faultClass "physical" ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_UPGRADE_LOG ; dx:targetFrom "location" ; dx:targetRole kb:SELF ;
+                 dx:answer "board-offline" ; dx:strength dx:Required ; dx:conclusive true ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:software-upgrade-failure" ;
+    dx:incidentCategory "ietf-incident:device-hardware" ;
+    dx:resolveAdvice "Find out why a board of {location} was offline during distribution, then retry the upgrade."@en .
+
+kb:UPG_PLATFORM_SERVICE_FAIL a dx:FaultMode ; rdfs:label "Activation failed: a platform or security service did not start"@en ;
+    dx:nature dx:Configuration ; dx:appliesTo optx:NetworkElement ; dx:baseRatePerYear 0.005 ; dx:refinementOnly true ;
+    dx:grade dx:Root ; dx:faultClass "element-software" ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_UPGRADE_LOG ; dx:targetFrom "location" ; dx:targetRole kb:SELF ;
+                 dx:answer "service-up-platform" ; dx:strength dx:Required ; dx:conclusive true ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:software-upgrade-failure" ;
+    dx:incidentCategory "ietf-incident:device-software" ;
+    dx:resolveAdvice "Not a host-system fault: hand the upgrade log of {location} to the platform team."@en .
+
+kb:UPG_HOST_SERVICE_FAIL a dx:FaultMode ; rdfs:label "Activation failed: the product host reported that service start failed"@en ;
+    dx:nature dx:Configuration ; dx:appliesTo optx:NetworkElement ; dx:baseRatePerYear 0.01 ; dx:refinementOnly true ;
+    dx:grade dx:Mechanism ; dx:faultClass "element-software" ; dx:refinementComplete false ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_UPGRADE_LOG ; dx:targetFrom "location" ; dx:targetRole kb:SELF ;
+                 dx:answer "service-up-host" ; dx:strength dx:Required ; dx:conclusive true ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:software-upgrade-failure" ;
+    dx:incidentCategory "ietf-incident:device-software" ;
+    dx:resolveAdvice "The product host of {location} refused the activation: find the reason in the host upgrade logs."@en .
+
+kb:UPG_NESOFT_EXIT a dx:FaultMode ; rdfs:label "Activation failed: the main-control process (nesoft) exited"@en ;
+    dx:nature dx:Configuration ; dx:appliesTo optx:NetworkElement ; dx:baseRatePerYear 0.008 ; dx:refinementOnly true ;
+    dx:grade dx:Mechanism ; dx:faultClass "element-software" ; dx:refinementComplete false ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_UPGRADE_LOG ; dx:targetFrom "location" ; dx:targetRole kb:SELF ;
+                 dx:answer "none" ; dx:strength dx:Required ] ,
+               [ a dx:Expectation ; dx:onCheck kb:CHK_RESET_LOG ; dx:targetFrom "location" ; dx:targetRole kb:SELF ;
+                 dx:answer "nesoft-exit" ; dx:strength dx:Required ; dx:conclusive true ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:software-upgrade-failure" ;
+    dx:incidentCategory "ietf-incident:device-software" ;
+    dx:resolveAdvice "The main-control process of {location} exited during activation: find out what it failed on."@en .
+
+kb:UPG_OTHER_PROCESS_EXIT a dx:FaultMode ; rdfs:label "Activation failed: a process outside the host system exited"@en ;
+    dx:nature dx:Configuration ; dx:appliesTo optx:NetworkElement ; dx:baseRatePerYear 0.005 ; dx:refinementOnly true ;
+    dx:grade dx:Root ; dx:faultClass "element-software" ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_UPGRADE_LOG ; dx:targetFrom "location" ; dx:targetRole kb:SELF ;
+                 dx:answer "none" ; dx:strength dx:Required ] ,
+               [ a dx:Expectation ; dx:onCheck kb:CHK_RESET_LOG ; dx:targetFrom "location" ; dx:targetRole kb:SELF ;
+                 dx:answer "other-process-exit" ; dx:strength dx:Required ; dx:conclusive true ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:software-upgrade-failure" ;
+    dx:incidentCategory "ietf-incident:device-software" ;
+    dx:resolveAdvice "Not a host-system fault: hand the reset record of {location} to the owner of the process that exited."@en .
+
+kb:UPG_MODULE_INIT_FAIL a dx:FaultMode ; rdfs:label "A main-control software module failed to load"@en ;
+    dx:nature dx:Configuration ; dx:appliesTo optx:SCCBoard ; dx:baseRatePerYear 0.004 ; dx:refinementOnly true ;
+    dx:grade dx:Root ; dx:faultClass "element-software" ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_BOOT_LOG ; dx:targetFrom "location" ; dx:targetRole kb:NE_OF ;
+                 dx:answer "module-init-fail" ; dx:strength dx:Required ; dx:conclusive true ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:software-upgrade-failure" ;
+    dx:incidentCategory "ietf-incident:device-software" ;
+    dx:resolveAdvice "A software module failed to load on {location}: hand its name to the owner of that module."@en .
+
+kb:UPG_PLL_INIT_FAIL a dx:FaultMode ; rdfs:label "The PLL chip of the control board failed to initialise"@en ;
+    dx:nature dx:Equipment ; dx:appliesTo optx:SCCBoard ; dx:baseRatePerYear 0.003 ; dx:refinementOnly true ;
+    dx:grade dx:Root ; dx:faultClass "physical" ;
+    dx:expects [ a dx:Expectation ; dx:onCheck kb:CHK_BOOT_LOG ; dx:targetFrom "location" ; dx:targetRole kb:NE_OF ;
+                 dx:answer "pll-init-fail" ; dx:strength dx:Required ; dx:conclusive true ] ;
+    dx:incidentCauseName "ietf-incident:service-misconfiguration" ;
+    dx:incidentCauseNameExt "diag-agent-incident-ext:software-upgrade-failure" ;
+    dx:incidentCategory "ietf-incident:device-hardware" ;
+    dx:resolveAdvice "The PLL chip of {location} did not initialise: check and, if it repeats, replace the board."@en .
+
+# ---------------------------------------------------------------------------- cause links (shares are estimates)
+kb:CL41 a dx:CauseLink ; dx:effectMode kb:UPGRADE_ROLLED_BACK ; dx:causeMode kb:UPG_FTP_SERVER ;            dx:whereRole kb:NE_OF ; dx:linkKind "causes" ; dx:share 0.20 .
+kb:CL42 a dx:CauseLink ; dx:effectMode kb:UPGRADE_ROLLED_BACK ; dx:causeMode kb:UPG_SIGNATURE_FAIL ;        dx:whereRole kb:NE_OF ; dx:linkKind "causes" ; dx:share 0.10 .
+kb:CL43 a dx:CauseLink ; dx:effectMode kb:UPGRADE_ROLLED_BACK ; dx:causeMode kb:UPG_BOARD_OFFLINE ;         dx:whereRole kb:NE_OF ; dx:linkKind "causes" ; dx:share 0.15 .
+kb:CL44 a dx:CauseLink ; dx:effectMode kb:UPGRADE_ROLLED_BACK ; dx:causeMode kb:UPG_PLATFORM_SERVICE_FAIL ; dx:whereRole kb:NE_OF ; dx:linkKind "causes" ; dx:share 0.10 .
+kb:CL45 a dx:CauseLink ; dx:effectMode kb:UPGRADE_ROLLED_BACK ; dx:causeMode kb:UPG_HOST_SERVICE_FAIL ;     dx:whereRole kb:NE_OF ; dx:linkKind "causes" ; dx:share 0.20 .
+kb:CL46 a dx:CauseLink ; dx:effectMode kb:UPGRADE_ROLLED_BACK ; dx:causeMode kb:UPG_NESOFT_EXIT ;           dx:whereRole kb:NE_OF ; dx:linkKind "causes" ; dx:share 0.15 .
+kb:CL47 a dx:CauseLink ; dx:effectMode kb:UPGRADE_ROLLED_BACK ; dx:causeMode kb:UPG_OTHER_PROCESS_EXIT ;    dx:whereRole kb:NE_OF ; dx:linkKind "causes" ; dx:share 0.10 .
+kb:CL51 a dx:CauseLink ; dx:effectMode kb:UPG_NESOFT_EXIT ; dx:causeMode kb:UPG_MODULE_INIT_FAIL ;          dx:whereRole kb:SCC_OF_NE ; dx:linkKind "causes" ; dx:share 0.60 .
+kb:CL52 a dx:CauseLink ; dx:effectMode kb:UPG_NESOFT_EXIT ; dx:causeMode kb:UPG_PLL_INIT_FAIL ;             dx:whereRole kb:SCC_OF_NE ; dx:linkKind "causes" ; dx:share 0.40 .
+
+# ---------------------------------------------------------------------------- log event types
+kb:LE_UPG_DOWNLOAD_FAIL a optx:LogEventType ; optx:eventTypeId "UPG_DOWNLOAD_FAIL" ; optx:ofKind kb:OK_LOG ;
+    optx:logPattern "SWDLLOG: .*Download file fail!" .
+kb:LE_UPG_SIGNATURE_FAIL a optx:LogEventType ; optx:eventTypeId "UPG_SIGNATURE_FAIL" ; optx:ofKind kb:OK_LOG ;
+    optx:logPattern "SWDLLOG: .*VerifyPkgSignature Fail" .
+kb:LE_UPG_BOARD_OFFLINE a optx:LogEventType ; optx:eventTypeId "UPG_BOARD_OFFLINE" ; optx:ofKind kb:OK_LOG ;
+    optx:logPattern "SWDLLOG: .*bd offline\\.\\.\\." .
+kb:LE_UPG_SERVICE_UP_HOST a optx:LogEventType ; optx:eventTypeId "UPG_SERVICE_UP_HOST" ; optx:ofKind kb:OK_LOG ;
+    optx:logPattern "SWDLLOG: .*Recv Pdt Service Up Result: 0x1\\b" .
+kb:LE_UPG_SERVICE_UP_PLATFORM a optx:LogEventType ; optx:eventTypeId "UPG_SERVICE_UP_PLATFORM" ; optx:ofKind kb:OK_LOG ;
+    optx:logPattern "SWDLLOG: .*Recv Pdt Service Up Result: 0x(ffff|3f6)\\b" .
+kb:LE_UPG_NESOFT_EXIT a optx:LogEventType ; optx:eventTypeId "UPG_NESOFT_EXIT" ; optx:ofKind kb:OK_LOG ;
+    optx:logPattern "ERRLOG: ErrorCode:.*FileName:REBOOT-3\\b" .
+kb:LE_UPG_OTHER_EXIT a optx:LogEventType ; optx:eventTypeId "UPG_OTHER_EXIT" ; optx:ofKind kb:OK_LOG ;
+    optx:logPattern "ERRLOG: ErrorCode:.*FileName:REBOOT-(?!3\\b)\\d+" .
+kb:LE_UPG_MODULE_FAIL a optx:LogEventType ; optx:eventTypeId "UPG_MODULE_FAIL" ; optx:ofKind kb:OK_LOG ;
+    optx:logPattern "BB1: .*load module :.* fail" .
+kb:LE_UPG_PLL_FAIL a optx:LogEventType ; optx:eventTypeId "UPG_PLL_FAIL" ; optx:ofKind kb:OK_LOG ;
+    optx:logPattern "BOOT: .*init Au\\S* failed" .
+
+# ---------------------------------------------------------------------------- observables, methods, checks
+kb:OBS_UPGRADE_LOG a dx:Observable ; dx:obsId "upgrade-log" ; dx:yieldsKind kb:OK_LOG ; dx:acquiredBy kb:M_UPGLOG_CLI ;
+    rdfs:label "Upgrade log of an element around the rollback"@en .
+kb:OBS_RESET_LOG a dx:Observable ; dx:obsId "reset-log" ; dx:yieldsKind kb:OK_LOG ; dx:acquiredBy kb:M_RSTLOG_CLI ;
+    rdfs:label "Process-exit and reset records of an element around the rollback"@en .
+kb:OBS_BOOT_LOG a dx:Observable ; dx:obsId "boot-log" ; dx:yieldsKind kb:OK_LOG ; dx:acquiredBy kb:M_BOOTLOG_CLI ;
+    rdfs:label "Boot and module-loading log of an element around the rollback"@en .
+
+kb:M_UPGLOG_CLI a dx:AcquisitionMethod ; dx:methodId "M-UPGLOG-CLI" ; dx:protocol "ssh" ; dx:appliesToType kb:ET_OSN9800 ;
+    dx:validFromRelease kb:REL_V100R022C00 ; dx:minutes 1 ; dx:stateChanging false ; dx:needsApproval false ; dx:serviceRisk "none" ;
+    dx:script "methods/m_upglog_cli.yaml" ; dx:scriptVersion "1" ;
+    dx:produces kb:LE_UPG_DOWNLOAD_FAIL , kb:LE_UPG_SIGNATURE_FAIL , kb:LE_UPG_BOARD_OFFLINE ,
+                kb:LE_UPG_SERVICE_UP_HOST , kb:LE_UPG_SERVICE_UP_PLATFORM .
+kb:M_RSTLOG_CLI a dx:AcquisitionMethod ; dx:methodId "M-RSTLOG-CLI" ; dx:protocol "ssh" ; dx:appliesToType kb:ET_OSN9800 ;
+    dx:validFromRelease kb:REL_V100R022C00 ; dx:minutes 1 ; dx:stateChanging false ; dx:needsApproval false ; dx:serviceRisk "none" ;
+    dx:script "methods/m_rstlog_cli.yaml" ; dx:scriptVersion "1" ; dx:produces kb:LE_UPG_NESOFT_EXIT , kb:LE_UPG_OTHER_EXIT .
+kb:M_BOOTLOG_CLI a dx:AcquisitionMethod ; dx:methodId "M-BOOTLOG-CLI" ; dx:protocol "ssh" ; dx:appliesToType kb:ET_OSN9800 ;
+    dx:validFromRelease kb:REL_V100R022C00 ; dx:minutes 1 ; dx:stateChanging false ; dx:needsApproval false ; dx:serviceRisk "none" ;
+    dx:script "methods/m_bootlog_cli.yaml" ; dx:scriptVersion "1" ; dx:produces kb:LE_UPG_MODULE_FAIL , kb:LE_UPG_PLL_FAIL .
+
+kb:CHK_UPGRADE_LOG a dx:Check ; dx:checkId "CHK_UPGRADE_LOG" ; dx:minutes 1 ; dx:remote true ; dx:serviceInterrupting false ;
+    dx:targetClass optx:NetworkElement ; dx:tau 1.0 ; dx:answersWith "acq" ; dx:observes kb:OBS_UPGRADE_LOG ; dx:termKind "occurrence" ; dx:absentClass "none" ; dx:backgroundRatePerYear 0.1 ;
+    dx:answerClasses "download-fail signature-fail board-offline service-up-host service-up-platform none" ; dx:searchWindowS 300 ;
+    rdfs:comment "At which stage did the upgrade fail, and who reported it?"@en .
+kb:CHK_RESET_LOG a dx:Check ; dx:checkId "CHK_RESET_LOG" ; dx:minutes 1 ; dx:remote true ; dx:serviceInterrupting false ;
+    dx:targetClass optx:NetworkElement ; dx:tau 1.0 ; dx:answersWith "acq" ; dx:observes kb:OBS_RESET_LOG ; dx:termKind "occurrence" ; dx:absentClass "none" ; dx:backgroundRatePerYear 0.1 ;
+    dx:answerClasses "nesoft-exit other-process-exit none" ; dx:searchWindowS 300 ;
+    rdfs:comment "Did a process exit and reset the control board during the upgrade?"@en .
+kb:CHK_BOOT_LOG a dx:Check ; dx:checkId "CHK_BOOT_LOG" ; dx:minutes 1 ; dx:remote true ; dx:serviceInterrupting false ;
+    dx:targetClass optx:NetworkElement ; dx:tau 1.0 ; dx:answersWith "acq" ; dx:observes kb:OBS_BOOT_LOG ; dx:termKind "occurrence" ; dx:absentClass "none" ; dx:backgroundRatePerYear 0.1 ;
+    dx:answerClasses "module-init-fail pll-init-fail none" ; dx:searchWindowS 300 ;
+    rdfs:comment "What failed while the main-control process was starting?"@en .

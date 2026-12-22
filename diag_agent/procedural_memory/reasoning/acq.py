@@ -14,7 +14,9 @@ them for a hypothesis and turns each answer into a ledger term:
            restart event, controller edit)
              found      requires it: 0 · predicts another class: -8 ·
                         does not predict it: ln(rate x window), the chance of
-                        a coincidence, clipped at -8.  NOTA charged -2.
+                        a coincidence, clipped at -8.  NOTA charged -2, or
+                        the same coincidence if the event is a
+                        `dx:conclusive` expectation of some hypothesis.
              not found  requires it: -8, ONLY where the source is complete
                         over the window; otherwise declined.  Others 0.
                         NOTA neutral.
@@ -127,7 +129,9 @@ def acq_terms(sem, hyps: dict[str, dict], acq_obs: list[dict]) -> list[dict]:
             else:
                 co = coincidence_nats(chk)
                 vals = {hid: 0.0 if p == observed else (MISS if p not in (None, absent) else co) for hid, p in preds.items()}
-                nota = -2.0
+                # the event is itself a documented cause: "none of these" must then explain it as a coincidence too
+                nota = co if any(e["check"] == cid and e["target"] == tgt and e["answer"] == observed and e["conclusive"]
+                                 for h in hyps.values() for e in expectations(sem, h)) else -2.0
         else:
             if observed == "same-release-only":
                 vals = {hid: 0.0 if p == observed else POP_MISS for hid, p in preds.items()}

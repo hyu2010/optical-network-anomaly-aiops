@@ -265,10 +265,11 @@ diag_agent/
   procedural_memory/reasoning/
     acq.py                                expectations, T_check / T_occ / T_pop
     lines/refine.py  lines/llm_refiner.py the refinement lines
-  procedural_memory/prompts/refiner.v3.md
+  procedural_memory/prompts/refiner.v3.md  interpreter.v3.md
   semantic_memory/
     ontology/optx-optical.ttl  dx-diagnosis.ttl     schema additions (layers 1 and 2)
     kb/kb-nonphysical.ttl                           modes, cause links, checks, observables, methods, event types
+    kb/kb-upgrade.ttl                               the same for a rolled-back software upgrade; incomplete on purpose
     loaders/mgmt_to_rdf.py                          management facts, intent, method steps, reified probable causes
   ui/                                     the GUI (doc 10)
 simulator/simulator/mgmt_plane.py  ne_shell.py
@@ -276,7 +277,15 @@ tools/make_intent.py  tools/make_fixtures.py nonphysical
 tests/diag_agent/test_nonphysical.py  scenarios/stale_restore_b.yaml  fixtures/nonphysical.db
 ```
 
-The ontology and KB files under `diag_agent/semantic_memory/` are the source of truth. The copies under `docs/design/ontology/` are design-time excerpts; `kb-nonphysical.ttl` is copied there unchanged.
+The ontology and KB files under `diag_agent/semantic_memory/` are the source of truth. The copies under `docs/design/ontology/` are design-time excerpts; `kb-nonphysical.ttl` and `kb-upgrade.ttl` are copied there unchanged.
+
+A log check needs no classifier of its own: a method script with `classify: log_class` lists `answers` as pairs of event type and answer class, and the first type found decides. Lines that match no event type are counted in the answer ("5 log line(s) not recognised"), and their text is kept in the step trace.
+
+**When the root cause is not documented.** If the committed answer is not a root cause and the graph holds no cause behind it, the report says "ROOT CAUSE NOT DOCUMENTED" and lists the unrecognised lines. If `interpreter.enabled` is set, the LLM (`lines/llm_interpreter.py`, prompt `interpreter.v3.md`) then reads those lines and may propose up to two provisional causes. Each must quote its line word for word or it is rejected. A provisional cause never enters the ledger, is never committed; a read-only check may test it (doc 11). This is the only place where the LLM sees raw device output. False leads do occur: in the upgrade test, about half of the runs without a real clue produced one.
+
+**Read-only checks first.** Before a service-interrupting check, the agent refines any live hypothesis (P at least `gate_p`) whose documented causes a read-only check can test (`advisor.read_only_first`).
+
+**Events that are themselves a cause.** If a hypothesis expects an occurrence as a `dx:conclusive` answer and it is seen, NOTA is charged the same coincidence as the other hypotheses, not the usual -2.
 
 ## 10. What is not done
 

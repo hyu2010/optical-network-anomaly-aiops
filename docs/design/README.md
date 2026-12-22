@@ -21,6 +21,7 @@ Status: **implemented**. The package lives under `diag_agent/`. How to install a
 | 08 | [Test case: non-physical fault, stale configuration restore](08_test_case_stale_config_restore.md) | A trail-trace mismatch at C traced through three cause grades to a software defect on B: several hypotheses at each grade, seven device reads, three refinement passes, the payloads and acceptance criteria |
 | 09 | [Knowledge graph for non-physical faults: Option C, the walks, know-how](09_knowledge_graph_option_c_and_walks.md) | The three schema layers and how they are tied; occurrences bound by the application (Option C) and the binder; entity, attribute or relation property, item by item; the walks; what know-how is in the graph and what is in tools; refinement passes and the terms on acquired evidence; the test bed's management plane |
 | 10 | [GUI](10_gui.md) | The web page that plays a diagnosis step by step and draws each step's walk on the three-layer knowledge graph; its API |
+| 11 | [Confirming a provisional cause](11_confirming_provisional_causes.md) | How a lead the LLM reads from an unknown log line is tested by a read-only check, weighed apart from the main ledger, and approved by a person |
 
 ## Design artefacts beside the documents
 
@@ -30,6 +31,7 @@ Status: **implemented**. The package lives under `diag_agent/`. How to install a
 | `ontology/optx-optical.ttl` | Optical-domain layer aligned with the simulator's YANG (RFC 8345, TE, WSON, OTN, inventory) |
 | `ontology/dx-diagnosis.ttl` | Diagnostic-knowledge layer: fault modes, effects, location terms, checks, rules, hypotheses and the tree |
 | `ontology/kb-nonphysical.ttl` | Non-physical fault modes, cause links, expectations, observables, acquisition methods, log event types, occurrence kinds (copy of the package file) |
+| `ontology/kb-upgrade.ttl` | Software upgrade that is rolled back: fault modes, cause links, log checks. **Incomplete on purpose** (copy of the package file) |
 | `ontology/kb-fault-modes.ttl` | Populated documentation: 13 fault modes covering the 11 simulator faults plus SECTION_CUT and the documented-only AMP_FAIL, with their effects, cascade rules, location terms, alarm types, checks and consistency rules |
 | `ontology/example-lab-mesh.trig` | Populated instances (a lab-mesh excerpt plus the fibre-cut case) in bitemporal named graphs |
 | `yang/diag-agent-incident-ext.yang` | Extension module (prefix `dax`): optical cause identities, the PPE event type, `ticket-no` and the diagnosis-task list (draft A.3/A.4), and the diagnosis summary with a tree reference |

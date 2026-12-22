@@ -161,7 +161,7 @@ class Acquisition:
                                "t_to": _sec(self.binder.iso(onset_hi + 10.0))}
         pctx = {"sem": self.sem, "t_iso": t_iso}
         cctx = {"t_iso": t_iso, "ne": ne, "t_from": env["t_from"], "t_to": env["t_to"], "about": case.get("about"),
-                "facts": case.get("facts") or {}}
+                "facts": case.get("facts") or {}, "answers": sc.get("answers") or []}
         trace: list[dict] = []
         steps: dict[str, dict] = {}
         obs.update(method=m["id"], method_node=m["node"], script=f"{m['script']}@v{m['script_version']}",

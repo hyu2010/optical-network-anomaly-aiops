@@ -31,7 +31,7 @@ from .namespaces import CASE, DX, G, KB, ONM, OPTX, net_ns, sparql_prefixes
 
 HERE = Path(__file__).resolve().parent
 ONTOLOGY_FILES = ["ontology/onm-rfc9940.ttl", "ontology/optx-optical.ttl", "ontology/dx-diagnosis.ttl"]
-KB_FILES = ["kb/kb-fault-modes.ttl", "kb/kb-nonphysical.ttl"]
+KB_FILES = ["kb/kb-fault-modes.ttl", "kb/kb-nonphysical.ttl", "kb/kb-upgrade.ttl"]
 SCRIPTS_ROOT = HERE.parent / "procedural_memory" / "grounding"
 GRADE_RANK = {"Manifestation": 0, "Mechanism": 1, "Root": 2}
 

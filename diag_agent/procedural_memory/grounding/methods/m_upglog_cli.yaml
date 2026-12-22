@@ -1,0 +1,13 @@
+# Also fetches the host logs PPSWDL and BBPDTDRV.  No pattern recognises their
+# lines: they are kept as raw output and counted as "not recognised".
+id: M-UPGLOG-CLI
+observable: upgrade-log
+steps:
+  - { id: l1, run: "display logbuffer from {t_from} to {t_to} | include SWDLLOG:|PPSWDL:|BBPDTDRV:", parse: syslog }
+classify: log_class
+answers:                              # first event type found decides
+  - [UPG_DOWNLOAD_FAIL, download-fail]
+  - [UPG_SIGNATURE_FAIL, signature-fail]
+  - [UPG_BOARD_OFFLINE, board-offline]
+  - [UPG_SERVICE_UP_HOST, service-up-host]
+  - [UPG_SERVICE_UP_PLATFORM, service-up-platform]

@@ -263,7 +263,8 @@ def build_frame(sem, alarms: list[dict], ppe_traces: list[dict], *, t_frame: flo
 def _cond_text(cond: str) -> str:
     return {"LossOfSignal": "Loss of signal", "LowInputPower": "Low input power", "PreFecDegraded": "Pre-FEC degradation",
             "SignalDegraded": "Signal degraded", "ServerSignalFail": "Server signal fail",
-            "EquipmentDown": "Equipment down", "TraceMismatch": "Trace mismatch", "CoolingFailure": "Fan failure",
+            "EquipmentDown": "Equipment down", "SoftwareUpgradeFailed": "Software upgrade failed",
+            "TraceMismatch": "Trace mismatch", "CoolingFailure": "Fan failure",
             "OverTemperature": "Over-temperature", "InputPowerAbnormal": "Input power abnormal",
             "RegeneratorSectionErrors": "Regenerator-section errors", "MultiplexSectionErrors": "Multiplex-section errors",
             "BackwardDefect": "Backward defect"}.get(cond, cond)

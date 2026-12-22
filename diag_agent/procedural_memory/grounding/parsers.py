@@ -131,6 +131,15 @@ def ctrl_actions(rows: list[dict], ctx: dict) -> dict:
                          "requested": r.get("requested"), "rendered": r.get("rendered")} for r in rows]}
 
 
-PARSERS = {"version": version, "otu_overhead": otu_overhead, "change_log": change_log, "syslog": syslog,
+def alarm_history(text: str, ctx: dict) -> dict:
+    rows = []
+    for m in re.finditer(r"^ +Raised (\S+ \S+)  Cleared (-|\S+ \S+)\s+(\S+)  info (.*)$", text, re.M):
+        rows.append({"raised": _iso(_dt(m.group(1))), "cleared": None if m.group(2) == "-" else _iso(_dt(m.group(2))),
+                     "name": m.group(3), "info": m.group(4).strip()})
+    m = re.search(r"is kept since (\d\S+ \S+)", text)
+    return {"alarms": rows, "since": _iso(_dt(m.group(1))) if m else None}
+
+
+PARSERS = {"alarm_history": alarm_history, "version": version, "otu_overhead": otu_overhead, "change_log": change_log, "syslog": syslog,
            "db_backup": db_backup, "flash": flash, "process": process, "running_config": running_config,
            "ctrl_actions": ctrl_actions}

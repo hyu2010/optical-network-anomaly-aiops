@@ -10,7 +10,7 @@ changes no existing fault.
 Tables (in the same incidents.db):
   mgmt_ne_state   one JSON document per NE: what the device would answer
   mgmt_records    time-stamped occurrences, by store:
-                    syslog, change_log  on the device (read through the NE shell)
+                    syslog, change_log, alarm_history  on the device (read through the NE shell)
                     ctrl_action         in the controller (read through its API)
                     aaa, ctrl_job       feeds into the data lake
   mgmt_labels     the planted cause (ground truth; harness only)
@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS mgmt_ne_state (
 CREATE TABLE IF NOT EXISTS mgmt_records (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     incident_id INTEGER NOT NULL,
-    store       TEXT NOT NULL,      -- syslog | change_log | ctrl_action | aaa | ctrl_job
+    store       TEXT NOT NULL,      -- syslog | change_log | alarm_history | ctrl_action | aaa | ctrl_job
     ne          TEXT NOT NULL,
     resource    TEXT,
     t_event     TEXT NOT NULL,      -- ISO-8601 UTC, when it happened

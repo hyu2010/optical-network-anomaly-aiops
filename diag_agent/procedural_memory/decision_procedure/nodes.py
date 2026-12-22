@@ -21,7 +21,8 @@ from ..reasoning import terms as T
 from ..reasoning.advisor import Advisor, mutual_information
 from ..reasoning.evaluation import Evaluator
 from ..reasoning.framer import build_frame, resource_of
-from ..reasoning.lines import analogy, correlation, llm_proposer, llm_refiner, pooling, walk
+from ..reasoning import leads
+from ..reasoning.lines import analogy, correlation, llm_interpreter, llm_proposer, llm_refiner, pooling, walk
 from ..reasoning.lines import refine as R
 from ..reasoning.lines.analogy import conclusion_relations
 from ..reasoning.narrator import narrate as run_narrator
@@ -59,6 +60,9 @@ class Deps:
                                        clean_slope_max=chk.get("clean_slope_max", 0.08))
 
 
+LEAD_CHECKS = frozenset(leads.CHECK_FOR.values())
+
+
 # ====================================================================== helpers
 def gather(state: dict) -> dict[str, Any]:
     alarms: dict[str, dict] = {}
@@ -78,7 +82,7 @@ def gather(state: dict) -> dict[str, Any]:
             done.append(f"{o['check_id']}({o['target']})")
             if o.get("field"):
                 field_obs.append(o)
-            if o.get("acq"):
+            if o.get("acq") and o["check_id"] not in LEAD_CHECKS:      # a test of a lead is no evidence for the main ledger
                 acq_obs.append(o)
     al = sorted(alarms.values(), key=lambda a: (a["t_obs"], a["row"]))
     return {"alarms": al, "ppe_read": ppe_read, "audits": audits, "field_obs": field_obs, "done": done,
@@ -760,10 +764,12 @@ class Nodes:
             info["committed"] = {"hid": lead, "key": h["key"], "mode": h["mode"], "location": h["location"],
                                  "p": info["p"], "nota": info["nota"], "t": state["clock"], "fit": fit,
                                  "grade": d.sem.mode(h["mode"])["grade"], "about": h.get("about"),
-                                 "residual": bool(h.get("residual"))}
+                                 "residual": bool(h.get("residual")),
+                                 "root_undocumented": self._root_undocumented(h)}
             tb.add("decision", f"◆ COMMIT {h['mode']} @ {h['location']}"
                                + (" (cause not determined)" if h.get("undetermined") else
-                                  " (cause not documented)" if h.get("residual") else "")
+                                  " (cause not documented)" if h.get("residual") else
+                                  " (root cause not documented)" if info["committed"]["root_undocumented"] else "")
                                + (f", {fit['position_km']:.1f} ± {fit['tol_km']:.1f} km" if fit and fit.get("position_km")
                                   is not None else "")
                                + f"   P = {_fmt_p(info['p'])}  NOTA = {_fmt_p(info['nota'])}",
@@ -784,6 +790,8 @@ class Nodes:
         return out
 
     def route_decision(self, state: dict) -> str:
+        if state["decision"] == "commit" and state["decision_info"]["committed"]["root_undocumented"]:
+            return "confirm_lead"
         return {"commit": "narrate", "continue": "plan", "regenerate": "widen", "idk": "narrate", "limit": "narrate",
                 "verified": "update_incident", "refine": "refine"}[state["decision"]]
 
@@ -793,6 +801,23 @@ class Nodes:
         if disp is None or not hasattr(disp, "acq_available") or self.d.devices is None or not self.d.devices.available():
             return None
         return disp.acq_available
+
+    def _root_undocumented(self, h: dict) -> bool:
+        """The answer is an intermediate step and the knowledge graph holds no (remaining) cause behind it."""
+        if self.d.sem.mode(h["mode"])["grade"] == "Root" or h.get("undetermined"):
+            return False
+        return bool(h.get("residual")) or not self.d.sem.cause_links(h["mode"])
+
+    def _refine_before(self, state: dict, chosen: dict) -> str | None:
+        """Before a service-interrupting check: a live hypothesis whose documented causes a read-only check can tell apart."""
+        d = self.d
+        if not d.cfg["advisor"].get("read_only_first", True) or not d.sem.checks()[chosen["check_id"]]["interrupting"]:
+            return None
+        post = state["ledger"]["post"]
+        for hid, h in sorted(state["hypotheses"].items(), key=lambda x: (-post.get(x[0], 0), x[0])):
+            if post.get(hid, 0) >= d.cfg["advisor"]["gate_p"] and self._can_refine(state, h):
+                return hid
+        return None
 
     def _can_refine(self, state: dict, h: dict) -> bool:
         """The leader holds the commit rule but is not a root cause, and its documented causes can be told apart."""
@@ -818,7 +843,7 @@ class Nodes:
         d = self.d
         led = dict(state["ledger"])
         hyps = dict(state["hypotheses"])
-        lead = led["leader"]
+        lead = ((state.get("decision_info") or {}).get("refine") or {}).get("hid") or led["leader"]
         parent = hyps[lead]
         pm = d.sem.mode(parent["mode"])
         g = gather(state)
@@ -940,6 +965,20 @@ class Nodes:
             _emit(d, state, tb.new)
             return {"plan": None, "decision": "idk", "tree": tb.new, "decision_info": dict(info, no_check=True)}
         chosen = pl["chosen"]
+        first = self._refine_before(state, chosen)
+        if first:
+            h = hyps[first]
+            grade = d.sem.mode(h["mode"])["grade"]
+            k = state.get("refine_no", 0) + 1
+            tb.add("decision", f"↻ REFINE {k}/{d.cfg['advisor'].get('max_refines', 4)}: {h['mode']} @ {h['location']}  "
+                               f"P = {_fmt_p(led['post'][first])} — read-only checks can test its causes before the "
+                               f"service-interrupting {chosen['check_id']}({chosen['target']})",
+                   parent=tip, posterior={first: round(led["post"][first], 6)},
+                   detail={"decision": "refine", "leader": first, "grade": grade, "mode": h["mode"],
+                           "location": h["location"], "refine_no": k, "deferred": f"{chosen['check_id']}({chosen['target']})"})
+            _emit(d, state, tb.new)
+            return {"plan": None, "decision": "refine", "tree": tb.new,
+                    "decision_info": dict(info, refine={"hid": first, "mode": h["mode"], "location": h["location"], "grade": grade})}
         orch = {"index": 0, "source": "confirmation rule"} if chosen.get("reason") == "confirm" else \
             orchestrate(d.llm, pl["ranked"], enabled=bool(d.cfg.get("orchestrator", True)))
         if orch.get("index") not in (None, 0) and chosen.get("reason") != "confirm":
@@ -978,8 +1017,8 @@ class Nodes:
         return {"plan": plan, "tree": tb.new, "budget": budget, "decision": "continue"}
 
     def route_plan(self, state: dict) -> str:
-        if state.get("decision") == "collapse":
-            return "collapse"
+        if state.get("decision") in ("collapse", "refine"):
+            return state["decision"]
         return "execute_check" if state.get("plan") else "narrate"
 
     def collapse(self, state: dict) -> dict:
@@ -1192,10 +1231,85 @@ class Nodes:
                                                           "tell its documented causes apart cannot be run or did not decide.")
             inc["resolve_advice"] = adv
         tb = TreeBuilder(state.get("tree", []), state.get("cycle", 0), state["clock"])
+        if dec == "committed" and self._root_undocumented(state["hypotheses"][led["leader"]]):
+            inc["detail"] = inc["detail"].rstrip() + self._undocumented_text(state, inc)
         root = next(n for n in state["tree"] if n["kind"] == "root")
         tb.update(root, detail=dict(root["detail"], narration=nar["detail"], narration_source=nar["source"]))
         _emit(d, state, tb.new)
         return {"incident": inc, "budget": budget, "tree": tb.new}
+
+    # ---------------------------------------------------------------- leads (doc 11)
+    def confirm_lead(self, state: dict) -> dict:
+        """The committed answer has no documented cause: let the LLM read the unrecognised log lines and test each
+        lead it proposes with a read-only check.  The committed answer and its probability do not change."""
+        d = self.d
+        inc = dict(state.get("incident") or {})
+        committed = state["decision_info"]["committed"]
+        if inc.get("leads_for") == committed["key"]:
+            return {}
+        cfg = d.cfg.get("interpreter") or {}
+        budget = dict(state.get("budget") or {})
+        acq = gather(state)["acq_obs"]
+        lines = llm_interpreter.unrecognised_lines(acq)
+        inc.update(leads_for=committed["key"], unrecognised_lines=lines, leads=[])
+        if not lines or not cfg.get("enabled", False):
+            return {"incident": inc}
+        steps = [committed] + list(reversed(state.get("chain") or []))
+        established = "; the visible effect was: ".join(f"{d.sem.mode(c['mode'])['label']}, at {c['location']}" for c in steps)
+        nes = {e["ne"] for e in lines}
+        boards = sorted(b for b in d.sem.resources_of_kind("board") if d.sem.hosting_ne(b) in nes)
+        r = llm_interpreter.run(d.llm, established, finding_lines(acq), lines, boards, max_lines=int(cfg.get("max_lines", 20)))
+        if r.get("usage"):
+            budget["llm_calls"] = budget.get("llm_calls", 0) + 1
+            budget["tokens"] = budget.get("tokens", 0) + r["usage"]["input"] + r["usage"]["output"]
+        what = " · ".join(c["cause"] for c in r["causes"]) or (r["status"] + f" ({r['reason'] or 'no lead'})")
+        tb = TreeBuilder(state.get("tree", []), state.get("cycle", 0), state["clock"])
+        gid = tb.add("generate", f"generate[interpreter]: {what}", parent=_tip(state["tree"]),
+                     detail={"line": "interpreter", "status": r["status"], "causes": r["causes"], "reason": r["reason"],
+                             "provisional": True})
+        for x in r["rejected"]:
+            tb.add("pruned", f"pruned {x['cause'][:80]}: {x['reason']}", parent=gid, taken=False, detail=x)
+        # the failed step: when the check that carried the committed answer saw it
+        failed_at = next((o["answer"]["attrs"].get("hit_time") for e in A.expectations(d.sem, committed) for o in acq
+                          if (o["check_id"], o["target"]) == (e["check"], e["target"])
+                          and o["answer"]["class"] == e["answer"]), None)
+        clock, new_obs, read = state["clock"], [], {}
+        for n, c in enumerate(r["causes"], 1):
+            lead = dict(c, n=n, status="unchecked", why="no documented check can test it")
+            chk = leads.match(d.sem, c) if cfg.get("confirm", True) else None
+            can = self._acq_available()
+            if chk and chk not in read and can and can(*chk) and budget.get("checks", 0) < d.cfg["advisor"]["max_checks"]:
+                obs = d.dispatcher.run(chk[0], chk[1], clock, case={"onset": state["frame"]["onset"], "about": None, "facts": {}})
+                clock = obs["t_done"]
+                read[chk] = obs
+                new_obs.append({k: v for k, v in obs.items() if k not in ("trace", "alarms")})
+                budget["checks"] = budget.get("checks", 0) + 1
+                budget["remote_checks"] = budget.get("remote_checks", 0) + 1
+                budget["effort_h"] = round(budget.get("effort_h", 0.0) + d.sem.checks()[chk[0]]["minutes"] / 60.0, 6)
+                budget["checks_done"] = list(budget.get("checks_done", [])) + [f"{chk[0]}({chk[1]})"]
+            if chk in read:
+                status, why = leads.weigh(lead, read[chk]["answer"], failed_at or lead["time"])
+                lead.update(status=status, why=why, check=f"{chk[0]}({chk[1]})", share=leads.share(status))
+                o = read[chk]
+                tb.add("verify", f"lead {n} {status}: {why} [{lead['check']}; share {lead['share']:.2f} against "
+                                 "'cause not documented', never committed]", parent=gid,
+                       detail={"check_id": chk[0], "target": chk[1], "ok": status == "supported", "lead": lead,
+                               "acq": {"method": o.get("method"), "script": o.get("script"), "target_ne": o.get("target_ne"),
+                                       "answer": o["answer"], "steps": o.get("steps", [])}, "walk": o.get("walk", [])})
+            inc["leads"].append(lead)
+        _emit(d, state, tb.new)
+        return {"incident": inc, "budget": budget, "tree": tb.new, "clock": clock, "obs_log": new_obs}
+
+    def _undocumented_text(self, state: dict, inc: dict) -> str:
+        """Say that the answer is not the root cause, what was read but not understood, and what became of the leads."""
+        m = self.d.sem.mode(state["hypotheses"][state["ledger"]["leader"]]["mode"])
+        lines = inc.get("unrecognised_lines") or []
+        txt = (f" ROOT CAUSE NOT DOCUMENTED: this answer is a {m['grade'].lower()}, and the probability applies to it, "
+               "not to a root cause.")
+        if lines:
+            txt += f" {len(lines)} log line(s) were read but not recognised: " + " | ".join(
+                f"{e['time']} {e['ne']} {e['text']}" for e in lines[-8:]) + "."
+        return txt + "".join(leads.text(x) for x in inc.get("leads") or [])
 
     def update_incident(self, state: dict) -> dict:
         d = self.d

@@ -193,6 +193,33 @@ def config_drift(sem, target: str, steps: dict, ctx: dict) -> dict:
             "attrs": {"drift": drift, "backup_date": bdate}}
 
 
-CLASSIFIERS = {"release": release, "oh_read": oh_read, "change_log": change_log, "ctrl_actions": ctrl_actions,
+def log_class(sem, target: str, steps: dict, ctx: dict) -> dict:
+    """Generic log search: the method script lists [event type, answer class]; the first type found decides.
+    The detail never quotes a raw line, because it is shown to the LLM; the raw output stays in the step trace."""
+    ev = [e for st in steps.values() for e in st.get("events", [])]
+    known = [e for e in ev if e["type"]]
+    unknown = len(ev) - len(known)
+    hit = next(((t, c) for t, c in ctx["answers"] if any(e["type"] == t for e in known)), None)
+    first = next(e for e in known if e["type"] == hit[0]) if hit else None
+    detail = f"{hit[0]} on {target} at {first['time']}" if hit else f"no documented event on {target} in the window"
+    if unknown:
+        detail += f"; {unknown} log line(s) not recognised"
+    return {"class": hit[1] if hit else "none", "detail": detail,
+            "attrs": {"events": [{k: e[k] for k in ("time", "type", "attrs")} for e in known], "unrecognised": unknown,
+                      "hit_time": first["time"] if first else None,
+                      "window": [ctx["t_from"], ctx["t_to"]]}}
+
+
+def alarm_history(sem, target: str, steps: dict, ctx: dict) -> dict:
+    """Which hardware alarms did the board have in the window?  What they mean for a case is decided elsewhere."""
+    f = next(iter(steps.values()))
+    complete = bool(f["since"]) and f["since"] <= ctx["t_from"]
+    names = ", ".join(f"{r['name']} ({r['info']}) since {r['raised']}" for r in f["alarms"]) or "none"
+    return {"class": "alarms" if f["alarms"] else "none",
+            "detail": f"hardware alarms on {target} in the window: {names}" + ("" if complete else "; history incomplete"),
+            "attrs": {"alarms": f["alarms"], "complete": complete, "window": [ctx["t_from"], ctx["t_to"]]}}
+
+
+CLASSIFIERS = {"alarm_history": alarm_history, "release": release, "oh_read": oh_read, "change_log": change_log, "ctrl_actions": ctrl_actions,
                "restart_events": restart_events, "db_backup": db_backup, "population": population,
-               "config_drift": config_drift}
+               "config_drift": config_drift, "log_class": log_class}

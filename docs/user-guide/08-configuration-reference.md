@@ -63,6 +63,9 @@ Settings are loaded with this precedence (highest first):
 | `advisor.gate_hours`, `gate_p` | `0.5`, `0.05` | A check that costs this much must have an answer with P ≥ `gate_p` that would commit |
 | `advisor.site_hours`, `interrupt_hours` | `2`, `1` | Effort accounting for a new site visit and for interrupting a running check |
 | `advisor.max_checks`, `max_effort_h`, `max_returns` | `12`, `8`, `3` | Hard limits |
+| `advisor.read_only_first` | `true` | Test causes with read-only checks before a service-interrupting check |
+| `interpreter.enabled`, `max_lines` | `true`, `20` | When the root cause is not documented, the LLM reads the unrecognised log lines and proposes provisional causes. **Sends raw log text to the LLM provider;** set to `false` if logs must not leave the site |
+| `interpreter.confirm` | `true` | Test a provisional cause with a read-only check where one fits. It is never committed |
 | `advisor.forward_depth`, `forward_min_mass` | `2`, `0.01` | Depth of the forward branch enumeration |
 | `proposer.max_tool_calls`, `max_neighbors` | `8`, `30` | ReAct budget of the LLM proposer |
 | `orchestrator`, `narrator` | `true` | Enable the LLM roles (templates are used when false or when the LLM is unavailable) |

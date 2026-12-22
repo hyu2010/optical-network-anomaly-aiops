@@ -1,0 +1,7 @@
+# Hardware alarms of one board over a window, from the element's alarm history.
+# The command is the emulator's own; a real element needs its own method.
+id: M-ALMHIST-CLI
+observable: board-alarm-history
+steps:
+  - { id: h1, run: "display alarm history board {target} from {t_from} to {t_to}", parse: alarm_history }
+classify: alarm_history

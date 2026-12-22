@@ -7,7 +7,7 @@ from langgraph.graph import END, START, StateGraph
 from ...working_memory.state import DiagnosisState
 from .nodes import Deps, Nodes
 
-STEP_NODES = ["frame", "pool", "evaluate", "synthesize", "decide", "refine", "plan", "execute_check",
+STEP_NODES = ["frame", "pool", "evaluate", "synthesize", "decide", "refine", "plan", "execute_check", "confirm_lead",
               "verify_check", "update_incident", "await_closure"]
 
 
@@ -15,7 +15,7 @@ def build_graph(deps: Deps, *, checkpointer=None, step: bool = False):
     n = Nodes(deps)
     g = StateGraph(DiagnosisState)
     for name in ("ingest", "frame", "raise_incident", "retrieve_episodes", "pool", "evaluate", "synthesize",
-                 "decide", "plan", "execute_check", "wait", "widen", "refine", "collapse", "verify_check", "narrate",
+                 "decide", "plan", "execute_check", "wait", "widen", "refine", "collapse", "verify_check", "narrate", "confirm_lead",
                  "update_incident", "verify_gate", "await_closure", "learn"):
         g.add_node(name, getattr(n, name))
     lines = list(deps.cfg["lines"])
@@ -35,10 +35,11 @@ def build_graph(deps: Deps, *, checkpointer=None, step: bool = False):
     g.add_edge("synthesize", "decide")
     g.add_conditional_edges("decide", n.route_decision,
                             {"narrate": "narrate", "plan": "plan", "widen": "widen", "refine": "refine",
-                             "update_incident": "update_incident"})
+                             "update_incident": "update_incident", "confirm_lead": "confirm_lead"})
+    g.add_edge("confirm_lead", "narrate")
     g.add_edge("refine", "evaluate")
     g.add_edge("verify_check", "update_incident")
-    g.add_conditional_edges("plan", n.route_plan, {"execute_check": "execute_check", "narrate": "narrate",
+    g.add_conditional_edges("plan", n.route_plan, {"execute_check": "execute_check", "narrate": "narrate", "refine": "refine",
                                                    "collapse": "collapse"})
     g.add_edge("collapse", "evaluate")
     g.add_edge("execute_check", "ingest")

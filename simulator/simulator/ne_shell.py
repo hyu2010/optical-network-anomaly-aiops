@@ -88,7 +88,7 @@ class NeShell(_Plane):
 
     COMMANDS = ("display version", "display otu-overhead", "display config-change-log", "display logbuffer",
                 "display database backup-status", "display flash health", "display process",
-                "display current-configuration")
+                "display current-configuration", "display alarm history")
 
     def run(self, ne: str, command: str, at: str) -> str:
         now = _dt(at)
@@ -112,6 +112,8 @@ class NeShell(_Plane):
             out = self._change_log(ne, words[2:], now)
         elif sub == "logbuffer":
             out = self._logbuffer(ne, words[2:], now)
+        elif sub == "alarm" and words[2:4] == ["history", "board"] and len(words) > 4:
+            out = self._alarm_history(ne, st, words[4], words[5:], now)
         elif sub == "database" and words[2:3] == ["backup-status"]:
             b = st["backup"]
             out = [f"  Auto backup            : {b['auto_backup']}",
@@ -187,6 +189,21 @@ class NeShell(_Plane):
             out.append(f"  Log sequence on this element: {seqs[0]}..{seqs[-1]} "
                        f"({'contiguous' if gaps == 0 else f'{gaps} gap(s)'})")
         return out
+
+    def _alarm_history(self, ne: str, st: dict, board: str, words: list[str], now: datetime) -> list[str]:
+        """Alarms of a board that were raised or still active in the window."""
+        _, t_from, t_to = self._window(words)
+        out = []
+        for r in self.records("alarm_history", ne, now, t_to=t_to, resource=board):
+            clr = r["payload"].get("cleared")
+            clr = clr if clr and _dt(clr) <= now else None            # not yet cleared when the session reads it
+            if clr and t_from and _dt(clr) < t_from:
+                continue
+            out.append(f"  Raised {_ts(r['t_event'])}  Cleared {_ts(clr) if clr else '-':<19}  "
+                       f"{r['payload']['name']}  info {r['payload'].get('info') or '-'}")
+        since = st.get("alarm_history_from")
+        return (out or ["  No records in the interval."]) + \
+            [f"  Alarm history of {board} is kept since {_ts(since) if since else 'unknown'}"]
 
     def _logbuffer(self, ne: str, words: list[str], now: datetime) -> list[str]:
         _, t_from, t_to = self._window(words)

@@ -151,6 +151,13 @@ module diag-agent-incident-ext {
        is device-software.";
   }
 
+  identity software-upgrade-failure {
+    base inc:service-misconfiguration;
+    description
+      "A software upgrade of a network element failed and was rolled
+       back.";
+  }
+
   identity storage-fault {
     base inc:hardware-failure;
     description

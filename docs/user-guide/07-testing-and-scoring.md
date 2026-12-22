@@ -16,9 +16,12 @@ From the repository root:
 | `test_incident_api.py` | RESTCONF data, RPC errors, tree and ledger HTTP endpoints |
 | `test_ownership.py` | Each LangGraph node writes only the state slots it owns |
 | `test_nonphysical.py` | Acceptance criteria B1–B12 of design document 08, the seven planted causes, the unreachable-device cases, the acquisition walk, the sections of the refiner prompt |
+| `test_upgrade_kb.py` | The software-upgrade knowledge, including the cause that is left out on purpose, and the generic log classifier |
+| `test_interpreter.py` | Provisional causes must quote their log line; read-only checks go before service-interrupting ones |
+| `test_leads.py` | Testing a lead against the mocked alarm history, and its approval or rejection |
 | `test_live_llm.py` | Three tests against the real LLM endpoint (skipped unless `DIAG_LIVE_LLM=1`) |
 
-A healthy offline run reports `57 passed, 3 skipped` in about 90 s. The three skipped tests are the live LLM tests.
+A healthy offline run reports `82 passed, 3 skipped` in about 90 s. The three skipped tests are the live LLM tests.
 
 ### Live LLM tests: `DIAG_LIVE_LLM=1`
 

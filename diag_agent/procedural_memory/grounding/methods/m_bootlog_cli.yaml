@@ -1,0 +1,8 @@
+id: M-BOOTLOG-CLI
+observable: boot-log
+steps:
+  - { id: l1, run: "display logbuffer from {t_from} to {t_to} | include BB1:|BOOT:", parse: syslog }
+classify: log_class
+answers:
+  - [UPG_MODULE_FAIL, module-init-fail]
+  - [UPG_PLL_FAIL, pll-init-fail]

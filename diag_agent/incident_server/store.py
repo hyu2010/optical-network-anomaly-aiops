@@ -27,6 +27,8 @@ class IncidentStore:
             CREATE TABLE IF NOT EXISTS notifications (
               seq INTEGER PRIMARY KEY AUTOINCREMENT, incident_no TEXT, kind TEXT, event_time TEXT,
               payload TEXT);
+            CREATE TABLE IF NOT EXISTS lead_reviews (
+              incident_no TEXT, n INTEGER, verdict TEXT, reviewer TEXT, reason TEXT, at TEXT, PRIMARY KEY (incident_no, n));
             CREATE TABLE IF NOT EXISTS tasks (task_id TEXT PRIMARY KEY, incident_no TEXT, record TEXT);
         """)
         if self._get_meta("next_no") is None:
@@ -108,6 +110,18 @@ class IncidentStore:
             rows = self._conn.execute(q + " ORDER BY seq", args).fetchall()
         return [{"seq": r[0], "incident_no": r[1], "kind": r[2], "event_time": r[3], "payload": json.loads(r[4])}
                 for r in rows]
+
+    def review_lead(self, incident_no: str, n: int, verdict: str, reviewer: str, reason: str, at: str) -> None:
+        """A person's verdict on a lead.  Kept apart from the view, which a running diagnosis may still rewrite."""
+        with self._lock:
+            self._conn.execute("INSERT INTO lead_reviews VALUES (?,?,?,?,?,?)", (str(incident_no), n, verdict, reviewer, reason, at))
+            self._conn.commit()
+
+    def lead_reviews(self, incident_no: str) -> dict[int, dict]:
+        with self._lock:
+            rows = self._conn.execute("SELECT n, verdict, reviewer, reason, at FROM lead_reviews WHERE incident_no = ?",
+                                      (str(incident_no),)).fetchall()
+        return {r[0]: dict(zip(("verdict", "reviewer", "reason", "at"), r[1:])) for r in rows}
 
     def save_task(self, task: dict) -> None:
         with self._lock:

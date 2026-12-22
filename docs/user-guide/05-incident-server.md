@@ -119,6 +119,18 @@ A payload that fails validation raises `ValidationFailed`, so a bug cannot publi
 | `sample` | Validate 1% of payloads |
 | `off` | Do not validate |
 
-## 5.7 The GUI
+## 5.7 Approving a possible cause
+
+When the root cause is not documented, the incident may list **leads**: possible causes the LLM read from log lines the agent does not recognise. A lead marked *supported* waits for a person:
+
+```bash
+.venv/bin/python -m diag_agent lead list 1001
+.venv/bin/python -m diag_agent lead approve 1001 1 --by <name> --reason "confirmed on site"
+.venv/bin/python -m diag_agent lead reject 1001 1 --by <name> --reason "unrelated alarm"
+```
+
+"Supported" means that the condition existed before the failure, not that it caused it. Approving writes a draft knowledge entry to `data/diag_agent/review/` for a person to complete; the agent never loads it by itself. A verdict cannot be changed. See [design 11](../design/11_confirming_provisional_causes.md).
+
+## 5.8 The GUI
 
 `serve` also mounts a web page at `http://127.0.0.1:8040/ui/` that plays a stored diagnosis step by step and draws the knowledge graph in its three layers. See [guide 10](10-gui-and-non-physical-faults.md). The page's routes (`/ui/`, `/diag/v1/ui/...`, `/diag/v1/kg/...`) are not protected by the bearer tokens, and `POST /diag/v1/ui/run` starts a replay; keep the server on localhost or start it with `--no-ui`.

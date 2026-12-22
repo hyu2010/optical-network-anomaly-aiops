@@ -174,6 +174,7 @@ optx:ServerSignalFail a owl:Class ; rdfs:subClassOf onm:Condition ; rdfs:comment
 optx:BackwardDefect   a owl:Class ; rdfs:subClassOf onm:Condition ; rdfs:comment "OTU_BDI (reported back upstream)."@en .
 optx:TraceMismatch    a owl:Class ; rdfs:subClassOf onm:Condition ; rdfs:comment "OTU_TIM, ODU_PM_TIM, OPU_PLM."@en .
 optx:EquipmentDown    a owl:Class ; rdfs:subClassOf onm:Condition ; rdfs:comment "BD_OFFLINE, POWER_ABNORMAL, HARD_BAD."@en .
+optx:SoftwareUpgradeFailed a owl:Class ; rdfs:subClassOf onm:Condition ; rdfs:comment "SWDL_UPGRADE_FAIL."@en .
 optx:CoolingFailure   a owl:Class ; rdfs:subClassOf onm:Condition ; rdfs:comment "FAN_FAIL."@en .
 optx:OverTemperature  a owl:Class ; rdfs:subClassOf onm:Condition ; rdfs:comment "TEMP_OVER."@en .
 optx:ProfileStep      a owl:Class ; rdfs:subClassOf optx:OpticalCondition ; rdfs:comment "PPE step anomaly (kind=step)."@en .

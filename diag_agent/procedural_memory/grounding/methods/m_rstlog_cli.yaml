@@ -1,0 +1,8 @@
+id: M-RSTLOG-CLI
+observable: reset-log
+steps:
+  - { id: l1, run: "display logbuffer from {t_from} to {t_to} | include ERRLOG:", parse: syslog }
+classify: log_class
+answers:
+  - [UPG_NESOFT_EXIT, nesoft-exit]
+  - [UPG_OTHER_EXIT, other-process-exit]

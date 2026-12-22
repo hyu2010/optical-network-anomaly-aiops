@@ -318,6 +318,17 @@ kb:CHK_CONFIG_COMPARE a dx:Check ; dx:checkId "CHK_CONFIG_COMPARE" ; dx:minutes 
     dx:answerClasses "after-backup-only other-drift no-drift" ;
     rdfs:comment "Verification and repair scope: which items differ from the intent, and since when?"@en .
 
+# Tests a lead, i.e. a cause no fault mode documents (doc 11).  termKind "lead": it gives no term to the main ledger.
+kb:OBS_BOARD_ALARM_HISTORY a dx:Observable ; dx:obsId "board-alarm-history" ; dx:yieldsKind kb:OK_READING ; dx:acquiredBy kb:M_ALMHIST_CLI ;
+    rdfs:label "Hardware alarms of a board over a window, cleared ones included"@en .
+kb:M_ALMHIST_CLI a dx:AcquisitionMethod ; dx:methodId "M-ALMHIST-CLI" ; dx:protocol "ssh" ; dx:appliesToType kb:ET_OSN9800 ;
+    dx:validFromRelease kb:REL_V100R022C00 ; dx:minutes 1 ; dx:stateChanging false ; dx:needsApproval false ; dx:serviceRisk "none" ;
+    dx:script "methods/m_almhist_cli.yaml" ; dx:scriptVersion "1" .
+kb:CHK_BOARD_ALARM_HISTORY a dx:Check ; dx:checkId "CHK_BOARD_ALARM_HISTORY" ; dx:minutes 1 ; dx:remote true ; dx:serviceInterrupting false ;
+    dx:targetClass optx:Board ; dx:tau 1.0 ; dx:answersWith "acq" ; dx:observes kb:OBS_BOARD_ALARM_HISTORY ; dx:termKind "lead" ;
+    dx:answerClasses "alarms none" ; dx:searchWindowS 300 ;
+    rdfs:comment "Which hardware alarms were raised or active on this board around the failure?"@en .
+
 # ---------------------------------------------------------------------------- §M completeness of occurrence sources
 [] a dx:CompletenessDeclaration ; dx:aboutSource kb:OK_CHANGE ; dx:complete true ;
    rdfs:comment "The change log records every configuration change and survives a restart. Complete over a window when its sequence numbers are contiguous."@en .

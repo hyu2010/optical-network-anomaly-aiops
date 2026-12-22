@@ -241,6 +241,49 @@ def cmd_tree(args) -> int:
     return 0
 
 
+def cmd_lead(args) -> int:
+    """List the leads of an incident, or record a person's verdict on one (doc 11 §5)."""
+    from datetime import datetime, timezone
+
+    from .procedural_memory.reasoning.leads import draft_ttl
+    svc = _service(args)
+    view = svc.store.view(args.incident_no)
+    if view is None:
+        print(f"no incident {args.incident_no}")
+        return 1
+    found, reviews = view.get("leads") or [], svc.store.lead_reviews(args.incident_no)
+    if args.action == "list":
+        for x in found:
+            rv = reviews.get(x["n"])
+            print(f"lead {x['n']}  {x['status']}" + (f"  {rv['verdict']} by {rv['reviewer']} at {rv['at']}: {rv['reason'] or '-'}"
+                                                    if rv else "  awaiting approval" if x["status"] == "supported" else ""))
+            print(f"  cause:    {x['cause']}\n  log line: {x['time']} {x['ne']} {x['line']}\n  inferred: {x['inferred'] or '-'}\n"
+                  f"  check:    {x.get('check', 'none')}: {x['why']}")
+        if not found:
+            print(f"incident {args.incident_no} has no leads")
+        return 0
+    lead = next((x for x in found if x["n"] == args.n), None)
+    if lead is None or not args.by:
+        print(f"error: incident {args.incident_no} has no lead {args.n}" if lead is None else "error: --by is required")
+        return 1
+    if args.n in reviews:
+        print(f"error: lead {args.n} was already {reviews[args.n]['verdict']} by {reviews[args.n]['reviewer']}")
+        return 1
+    if args.action == "approve" and lead["status"] != "supported":
+        print(f"error: lead {args.n} is {lead['status']}; only a supported lead can be approved")
+        return 1
+    at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    svc.store.review_lead(args.incident_no, args.n, "approved" if args.action == "approve" else "rejected", args.by, args.reason, at)
+    if args.action == "reject":
+        print(f"lead {args.n} rejected")
+        return 0
+    out = Path(args.out or REPO_ROOT / "data" / "diag_agent" / "review") / f"incident-{args.incident_no}-lead-{args.n}.ttl"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(draft_ttl(args.incident_no, lead, view["leader"]["mode"], args.by, args.reason, at))
+    print(f"lead {args.n} approved. Draft knowledge entry, to be completed by a person: {out}")
+    return 0
+
+
 def cmd_notifications(args) -> int:
     svc = _service(args)
     for n in svc.store.notifications(args.incident_no):
@@ -399,6 +442,16 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--mode", choices=["strict", "extended"])
             p.add_argument("--full", action="store_true", help="print full payloads")
         p.set_defaults(fn=fn, validate="off")
+
+    p = sub.add_parser("lead", help="list, approve or reject the possible causes the LLM read from unknown log lines")
+    p.add_argument("action", choices=["list", "approve", "reject"])
+    p.add_argument("incident_no")
+    p.add_argument("n", nargs="?", type=int, default=1, help="lead number (default 1)")
+    p.add_argument("--by", help="who decides (required to approve or reject)")
+    p.add_argument("--reason", default="")
+    p.add_argument("--out", help="directory of the draft knowledge entry (default data/diag_agent/review)")
+    p.add_argument("--store")
+    p.set_defaults(fn=cmd_lead, validate="off")
 
     p = sub.add_parser("episodes", help="episodic memory")
     p.add_argument("action", choices=["list", "build"])
