@@ -156,7 +156,7 @@ class Agent:
                          binder=self.binder, devices=self.devices,
                          kb_release=self.sem.kb_release, llm_profile=settings.llm_profile_name,
                          scenario=opts.scenario, ppe_access=cfg.get("ppe_access", "on_demand"), writer=writer,
-                         publish_incident_graph=opts.learn)
+                         learn=opts.learn)
         self.checkpointer = None
         if opts.checkpoints:
             import sqlite3

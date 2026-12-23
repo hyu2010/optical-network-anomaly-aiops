@@ -15,7 +15,7 @@ All reasoning happens in working memory, through the steps below.
 | Plan | Choose the next check by expected information per hour | §8 |
 | Tree | Record every step as tree nodes. Questions are ordered by information gain. Render as ASCII, Mermaid or JSON. | §9 |
 
-All numbers in the examples come from the fibre-cut test case (doc 07), which was computed with these exact rules.
+The numbers in the examples come from an early hand calculation of the fibre-cut test case. They illustrate the rules and do not match a real run; doc 07 has the measured numbers and names.
 
 ## 1. The diagnosis tree
 

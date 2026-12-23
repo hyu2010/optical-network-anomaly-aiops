@@ -27,9 +27,9 @@ Status: **implemented**. The package lives under `diag_agent/`. How to install a
 
 | Path | Content |
 |---|---|
-| `ontology/onm-rfc9940.ttl` | Upper ontology: the RFC 9940 terms and relationships as OWL |
-| `ontology/optx-optical.ttl` | Optical-domain layer aligned with the simulator's YANG (RFC 8345, TE, WSON, OTN, inventory) |
-| `ontology/dx-diagnosis.ttl` | Diagnostic-knowledge layer: fault modes, effects, location terms, checks, rules, hypotheses and the tree |
+| `ontology/onm-rfc9940.ttl` | Upper ontology: the RFC 9940 terms and relationships as OWL (copy of the package file) |
+| `ontology/optx-optical.ttl` | Optical-domain layer aligned with the simulator's YANG (RFC 8345, TE, WSON, OTN, inventory) (copy of the package file) |
+| `ontology/dx-diagnosis.ttl` | Diagnostic-knowledge layer: fault modes, effects, location terms, checks, rules, hypotheses and the tree (copy of the package file) |
 | `ontology/kb-nonphysical.ttl` | Non-physical fault modes, cause links, expectations, observables, acquisition methods, log event types, occurrence kinds (copy of the package file) |
 | `ontology/kb-upgrade.ttl` | Software upgrade that is rolled back: fault modes, cause links, log checks. **Incomplete on purpose** (copy of the package file) |
 | `ontology/kb-fault-modes.ttl` | Populated documentation: 13 fault modes covering the 11 simulator faults plus SECTION_CUT and the documented-only AMP_FAIL, with their effects, cascade rules, location terms, alarm types, checks and consistency rules (copy of the package file) |

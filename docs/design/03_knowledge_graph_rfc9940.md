@@ -168,7 +168,7 @@ Each mode also lists its **primary** `dx:Effect`s. An effect has these parts:
 | `RX_POWER_DRIFT` | Incipient | Port | Input power abnormal (Required); PPE clean or rx_offset (Expected) | `rx_power_drift` |
 | `CONFIG_MISMATCH` | Configuration | Port | Trace or payload mismatch (Required); clean PPE (Expected) | `config_mismatch` |
 | `NE_POWER_LOSS` | Equipment | NE | Equipment down (Required); LOS at the rx of every span from the NE (Required) | `ne_power_off` |
-| `BOARD_POWER_LOSS` | Equipment | Board | Equipment down (Required); LOS at the peer rx (Required); LOS at downstream OTU rx (Required) | `board_power_off` |
+| `BOARD_POWER_LOSS` | Equipment | Board | Equipment down (Required); LOS at the peer rx (Required), with no further cascade (§8) | `board_power_off` |
 | `FAN_FAILURE` | Equipment | NE | Cooling failure (Required); over-temperature on boards (Expected, +120 s) | `fan_failure` |
 | `AMP_FAIL` | Hard | OABoard | Equipment down (Required); LOS at the launched span's rx (Required); PPE step at span start (Required) | (documented only) |
 
@@ -193,7 +193,7 @@ Same-location children predicted from `optx:suppresses` (the simulator's L1 step
 
 A `dx:LocationRole` is a declarative walk: a SPARQL group pattern from `?anchor` to `?target` (`dx:walkPattern`), with a result-class grain filter. Roles are used in two directions:
 
-- **Effect roles** (fault location → where its effects appear), for example `SPAN_RX_PORT`, `RX_OF_SUPPORTED_OTU`, `DROP_RX_OF_OCH_OVER_SPAN`, `PEER_RX_OF_LINKS_FROM_BOARD` and `DOWNSTREAM_OTU_RX_OF_BOARD`.
+- **Effect roles** (fault location → where its effects appear), for example `SPAN_RX_PORT`, `RX_OF_SUPPORTED_OTU`, `RX_OF_SPANS_LAUNCHED_BY_AMP`, `PEER_RX_OF_LINKS_FROM_BOARD` and `OCH_OVER_SPAN`.
 - **Location terms** (`dx:LocationTerm`; symptom → where the cause may be). These are the only location vocabulary the LLM may use (doc 04 §5):
 
 | Term | Meaning (anchored on a symptom S#, service V# or shared element E#) |
@@ -204,10 +204,10 @@ A `dx:LocationRole` is a declarative walk: a SPARQL group pattern from `?anchor`
 | `upstream_span` | The directed span whose rx is this port |
 | `upstream_section` | Both fibres of that span |
 | `upstream_amplifier` | The OA launching the upstream span |
-| `upstream_tx_unit` | The board transmitting into the upstream span |
-| `upstream_ne` | The far-end NE of the upstream span |
+| `upstream_tx_unit` | The board transmitting into the upstream span, or into the OTU pipe for an OTU symptom |
+| `upstream_ne` | The far-end NE of the upstream span or OTU pipe |
 | `supporting_span` | For an OTU symptom: the span supporting its pipe |
-| `far_end_transmitter` | For an OTU symptom: the transmitting board |
+| `otu_pipe` | For an OTU symptom: the OTU pipe received at this port |
 | `path_to_far_end` | For an ODU or client symptom: every span on the supporting OCh route |
 | `reverse_span` | The other fibre |
 | `shared` | A frame shared element E# |
@@ -251,7 +251,7 @@ Each lifecycle write is one named graph. The default graph is a catalogue that h
 |---|---|---|
 | Scope and closure | `sparql("scope_closure", anchor)` over `dx:dependsOn`, `optx:traverses`, `optx:supportedBy` | Services through `span_OMS3_BC` are ch2 and ch4 |
 | Backward walk (abduction) | `walk(anchor, step)`, where a step is a location term, or a raw relation with direction | `upstream_span(C.FIU.line_from_B)` = `span_OMS3_BC` |
-| Documented modes at grain | `documented_modes(resource)` (`dx:appliesTo` plus the `rdfs:subClassOf*` grain check) | `B.OA_C` → `AMP_FAIL`, `BOARD_POWER_LOSS` |
+| Documented modes at grain | `documented_modes(resource)` (`dx:appliesTo` plus the `rdfs:subClassOf*` grain check) | `B.OA` → `AMP_FAIL`, `BOARD_POWER_LOSS` |
 | Forward propagation | `effects(mode)` plus the `CascadeRule`s, which give predictions with strength, layer and delay | `FIBRE_CUT@span_OMS3_BC` → its prediction table (doc 04 §6.2) |
 | Alarm-type knowledge | `alarm_type(name)` → Condition, layer, suppression children, possible causes | `OTS_LOS` → `LossOfSignal`, 5 possible causes |
 | Rules | `rules()` → ASK templates, run over a per-hypothesis scratch graph (Predictions + FrameSymptoms + KB) | R1–R7 |
@@ -286,8 +286,8 @@ Each mismatch is reported for a knowledge engineer to review. The job never writ
 The job already has its first finding from reading the code:
 
 - `board_power_off` on an **FIU** board emits `BD_OFFLINE` plus a peer `R_LOS`, but no OTU-layer cascade downstream of the dead board.
-- The KB documents the physically expected `DOWNSTREAM_OTU_RX_OF_BOARD` LOS as Required.
-- Either the simulator is fixed, or the effect is downgraded to Possible for this test bed. The decision is recorded as an open issue rather than silently tailored.
+- Physically, a loss of signal would also be expected further downstream. An early draft of the KB documented it as Required.
+- The KB now describes the test bed instead: the LOS at the peer receivers is Required and carries `dx:noCascade true`. The header of `kb-fault-modes.ttl` records this choice.
 
 ## 9. Validation and tooling
 
@@ -302,7 +302,7 @@ The job already has its first finding from reading the code:
   |---|---|
   | `upstream_span(S1)` | `span_OMS3_BC` |
   | `upstream_tx_unit(S1)` | `B.FIU_C` |
-  | `upstream_amplifier(S1)` | `B.OA_C` |
+  | `upstream_amplifier(S1)` | `B.OA` |
   | `CR1` from `C.FIU.line_from_B` | `C.OTU.line_rx_B` |
   | `CR3` | `B.OTU.line_tx_C` |
   | `CR4` | `C.OTU.client_ch2`, `C.OTU.client_ch4` |

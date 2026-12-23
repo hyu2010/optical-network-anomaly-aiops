@@ -146,3 +146,24 @@ def test_renderers(no_llm_run):
     assert mm.startswith("flowchart TD")
     nodes = json.loads(render(st["tree"], "trace", "json"))
     assert len(nodes) == len(st["tree"])
+
+
+@pytest.mark.parametrize("learn", [False, True])
+def test_no_learn_leaves_episodic_memory_alone(settings, tmp_path, learn):
+    import shutil
+
+    from diag_agent.app import Agent, RunOptions
+    from diag_agent.episodic_memory.store import EpisodeStore
+
+    memory = tmp_path / "episodes.sqlite"
+    shutil.copy(FIBRE_DB.parent / "episodes_warm.sqlite", memory)
+    agent = Agent(settings, RunOptions(db=str(FIBRE_DB), incident=42, no_llm=True, episodic=str(memory),
+                                       incidents_store=str(tmp_path / "incidents.sqlite"), validate="off", learn=learn))
+    st = agent.run()
+    agent.close()
+    assert st["decision_info"]["committed"]["mode"] == "FIBRE_CUT"
+    store = EpisodeStore(str(memory))
+    assert store.count() == (12 if learn else 11)
+    store.close()
+    assert ("episode_id" in st["closure"]) == learn
+    assert ("incident_graph" in st["closure"]) == learn

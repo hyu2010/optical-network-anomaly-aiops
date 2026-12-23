@@ -47,7 +47,7 @@ class Deps:
     scenario: dict = field(default_factory=dict)
     ppe_access: str = "on_demand"
     live_field: bool = False
-    publish_incident_graph: bool = True
+    learn: bool = True                 # at closure, write the episode and the incident graph
     writer: Callable[[dict], None] | None = None
     evaluator: Evaluator | None = None
     binder: Any = None                 # the occurrence binder (Option C); None = read the substrate directly
@@ -1456,10 +1456,12 @@ class Nodes:
         d = self.d
         closure = dict(state.get("closure") or {})
         committed = (state.get("decision_info") or {}).get("committed")
+        if not d.learn:
+            return {"closure": closure}
         if committed and d.episodic is not None and hasattr(d.episodic, "write_episode"):
             closure["episode_id"] = d.episodic.write_episode(
                 episode_of(d.sem, state, closure.get("verification", "self")))
-        if committed and d.publish_incident_graph:
+        if committed:
             try:
                 ttl = incident_graph_ttl(d.sem, state, committed)
                 d.sem.publish(f"incident/{state['incident_no']}", ttl,
