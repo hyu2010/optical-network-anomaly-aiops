@@ -94,7 +94,7 @@ kb:this_port a dx:LocationTerm ; dx:termId "this_port" ; dx:anchorKind "port" ;
     dx:walkPattern "?anchor a optx:Port . BIND(?anchor AS ?target)" ; dx:resultClass optx:Port .
 kb:this_unit a dx:LocationTerm ; dx:termId "this_unit" ; dx:anchorKind "port" ;
     dx:meaning "The board hosting the reporting port (or the reporting board itself)."@en ;
-    dx:walkPattern "{ ?target optx:hasPort ?anchor } UNION { ?anchor a optx:Board . BIND(?anchor AS ?target) }" ; dx:resultClass optx:Board .
+    dx:walkPattern "{ ?target optx:hasPort ?anchor } UNION { ?ne optx:hostsBoard ?anchor . BIND(?anchor AS ?target) }" ; dx:resultClass optx:Board .
 kb:this_ne a dx:LocationTerm ; dx:termId "this_ne" ; dx:anchorKind "port" ;
     dx:meaning "The network element hosting the reporting port or board."@en ;
     dx:walkPattern "{ ?b optx:hasPort ?anchor . ?target optx:hostsBoard ?b } UNION { ?target optx:hostsBoard ?anchor } UNION { ?anchor a optx:NetworkElement . BIND(?anchor AS ?target) }" ;

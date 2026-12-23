@@ -32,7 +32,7 @@ Status: **implemented**. The package lives under `diag_agent/`. How to install a
 | `ontology/dx-diagnosis.ttl` | Diagnostic-knowledge layer: fault modes, effects, location terms, checks, rules, hypotheses and the tree |
 | `ontology/kb-nonphysical.ttl` | Non-physical fault modes, cause links, expectations, observables, acquisition methods, log event types, occurrence kinds (copy of the package file) |
 | `ontology/kb-upgrade.ttl` | Software upgrade that is rolled back: fault modes, cause links, log checks. **Incomplete on purpose** (copy of the package file) |
-| `ontology/kb-fault-modes.ttl` | Populated documentation: 13 fault modes covering the 11 simulator faults plus SECTION_CUT and the documented-only AMP_FAIL, with their effects, cascade rules, location terms, alarm types, checks and consistency rules |
+| `ontology/kb-fault-modes.ttl` | Populated documentation: 13 fault modes covering the 11 simulator faults plus SECTION_CUT and the documented-only AMP_FAIL, with their effects, cascade rules, location terms, alarm types, checks and consistency rules (copy of the package file) |
 | `ontology/example-lab-mesh.trig` | Populated instances (a lab-mesh excerpt plus the fibre-cut case) in bitemporal named graphs |
 | `yang/diag-agent-incident-ext.yang` | Extension module (prefix `dax`): optical cause identities, the PPE event type, `ticket-no` and the diagnosis-task list (draft A.3/A.4), and the diagnosis summary with a tree reference |
 | `yang/diag-agent-alarm-types.yang` | RFC 8632 `alarm-type-id` identities for the test bed's alarm names. This is an excerpt; the full module is generated from the catalogue. |

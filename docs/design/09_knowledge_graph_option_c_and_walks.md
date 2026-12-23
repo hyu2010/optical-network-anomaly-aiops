@@ -277,7 +277,7 @@ tools/make_intent.py  tools/make_fixtures.py nonphysical
 tests/diag_agent/test_nonphysical.py  scenarios/stale_restore_b.yaml  fixtures/nonphysical.db
 ```
 
-The ontology and KB files under `diag_agent/semantic_memory/` are the source of truth. The copies under `docs/design/ontology/` are design-time excerpts; `kb-nonphysical.ttl` and `kb-upgrade.ttl` are copied there unchanged.
+The ontology and KB files under `diag_agent/semantic_memory/` are the source of truth. The copies under `docs/design/ontology/` are for reading only. The three `kb-*.ttl` files and `onm-rfc9940.ttl` are identical to the package files; `optx-optical.ttl` and `dx-diagnosis.ttl` are earlier design-time versions.
 
 A log check needs no classifier of its own: a method script with `classify: log_class` lists `answers` as pairs of event type and answer class, and the first type found decides. Lines that match no event type are counted in the answer ("5 log line(s) not recognised"), and their text is kept in the step trace.
 

@@ -199,7 +199,7 @@ A `dx:LocationRole` is a declarative walk: a SPARQL group pattern from `?anchor`
 | Term | Meaning (anchored on a symptom S#, service V# or shared element E#) |
 |---|---|
 | `this_port` | The port the symptom is reported against |
-| `this_unit` | The board hosting it |
+| `this_unit` | The board hosting it, or the board itself if the symptom is reported on a board |
 | `this_ne` | The NE hosting it |
 | `upstream_span` | The directed span whose rx is this port |
 | `upstream_section` | Both fibres of that span |

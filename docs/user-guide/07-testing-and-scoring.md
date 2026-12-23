@@ -21,7 +21,7 @@ From the repository root:
 | `test_leads.py` | Testing a lead against the mocked alarm history, and its approval or rejection |
 | `test_live_llm.py` | Three tests against the real LLM endpoint (skipped unless `DIAG_LIVE_LLM=1`) |
 
-A healthy offline run reports `82 passed, 3 skipped` in about 90 s. The three skipped tests are the live LLM tests.
+A healthy offline run reports `83 passed, 3 skipped` in about 90 s. The three skipped tests are the live LLM tests.
 
 ### Live LLM tests: `DIAG_LIVE_LLM=1`
 

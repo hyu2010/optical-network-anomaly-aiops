@@ -27,6 +27,15 @@ def test_host_service_failure_has_no_documented_cause(sem):
     assert not sem.cause_links("UPG_HOST_SERVICE_FAIL")
 
 
+def test_this_unit_of_a_board_is_the_board_itself(sem):
+    """Boards are typed with their subclass (SCCBoard, OTUBoard, ...), so the walk must not ask for the exact type Board."""
+    boards = sem.resources_of_kind("board")
+    assert {"B.SCC", "B.OTU", "B.WSS"} <= set(boards)
+    assert all(sem.resolve_location("this_unit", b) == [b] for b in boards)
+    assert sem.resolve_location("this_unit", "C.OTU.line_from_B") == ["C.OTU"]
+    assert sem.resolve_location("this_unit", "B") == []
+
+
 def _classify(sem, lines, answers):
     text = "\n".join(f"  Dec 15 09:29:{i:02d} B {l}" for i, l in enumerate(lines))
     fields = PARSERS["syslog"](text, {"sem": sem, "t_iso": "2026-12-15T09:35:00Z"})
